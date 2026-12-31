@@ -1,0 +1,47 @@
+// Small shared helpers. Text always goes in as text, never as HTML.
+export const $ = s => document.querySelector(s);
+export function h(tag, props, ...kids) {
+  const [name, ...cls] = tag.split('.');
+  const el = document.createElement(name || 'div');
+  if (cls.length) el.className = cls.join(' ');
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'style') for (const [a, b] of Object.entries(v)) el.style.setProperty(a, b);
+    else if (k in el && k !== 'list') el[k] = v; else el.setAttribute(k, v);
+  }
+  el.append(...kids.flat().filter(k => k != null && k !== false));
+  return el;
+}
+const paths = {
+  play: 'M7 4.5v15l12-7.5z', pause: 'M6 4.5h4v15H6zM14 4.5h4v15h-4z', next: 'M5 5v14l9-7zM16 5h3v14h-3z',
+  stop: 'M5.5 5.5h13v13h-13z', plus: 'M10.6 4h2.8v6.6H20v2.8h-6.6V20h-2.8v-6.6H4v-2.8h6.6z',
+  heart: 'M12 20.5S3 15 3 8.8A4.8 4.8 0 0 1 12 6.500 4.800 4.800 0 0 1 21 8.800C21 15 12 20.500 12 20.500z',
+  x: 'M6 4.200 12 10.200l6-6L19.800 6l-6 6 6 6-1.800 1.800-6-6-6 6L4.200 18l6-6-6-6z',
+  back: 'M10.500 5 3.500 12l7 7 1.900-1.900-3.700-3.700H20.500v-2.800H8.700l3.700-3.700z',
+  home: 'M12 3.500 3 11.300l1.700 1.900L6 12.100V20h4.500v-5h3v5H18v-7.900l1.300 1.100L21 11.300z',
+  mute: 'M4 9v6h4l5 4.500v-15L8 9zM15.500 9.700l1.300-1.300 2 2 2-2 1.300 1.300-2 2.100 2 2.100-1.300 1.300-2-2-2 2-1.300-1.300 2-2.100z',
+  sound: 'M4 9v6h4l5 4.500v-15L8 9zM15.500 8a5 5 0 0 1 0 8zM15.500 4.200a8.200 8.200 0 0 1 0 15.600v-1.900a6.300 6.300 0 0 0 0-11.800z',
+  up: 'M12 7 4.500 14.500l1.900 1.900L12 10.800l5.600 5.600 1.900-1.900z', down: 'M12 17 4.500 9.500l1.900-1.900L12 13.200l5.600-5.600 1.900 1.900z',
+  left: 'M7 12l7.500-7.500 1.900 1.900L10.800 12l5.600 5.600-1.900 1.900z', right: 'M17 12 9.500 4.500 7.600 6.400 13.200 12l-5.600 5.600 1.900 1.900z',
+  remote: 'M8 2.500h8a1.500 1.500 0 0 1 1.500 1.500v16a1.500 1.500 0 0 1-1.500 1.500H8A1.500 1.500 0 0 1 6.500 20V4A1.500 1.500 0 0 1 8 2.500zM12 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM9 14v2h2v-2zM13 14v2h2v-2zM9 17.500v2h2v-2zM13 17.500v2h2v-2z',
+  tv: 'M3 4.500h18v12.500H3zM5.300 6.800v7.900h13.400V6.800zM8 18.500h8v2H8z',
+  search: 'M10.500 3.500a7 7 0 1 0 4.300 12.500l4.600 4.600 1.700-1.700-4.600-4.600A7 7 0 0 0 10.500 3.500zm0 2.400a4.600 4.600 0 1 1 0 9.200 4.600 4.600 0 0 1 0-9.200z',
+  game: 'M7 7h10a5 5 0 0 1 4.900 6l-.700 3.400a2.700 2.700 0 0 1-4.800 1L15 15.500H9l-1.400 1.900a2.700 2.700 0 0 1-4.800-1L2.100 13A5 5 0 0 1 7 7zm-.500 2.500V11H5v1.800h1.500v1.500h1.800v-1.500h1.500V11H8.300V9.500zM15 9.700a1.200 1.200 0 1 0 0 2.400 1.200 1.200 0 0 0 0-2.400zm2.500 2.300a1.200 1.200 0 1 0 0 2.400 1.200 1.200 0 0 0 0-2.400z',
+  more: 'M4 6h10v2.400H4zM18 5h2v4.400h-2zM4 11h3v2.400H4zM10 10h2v4.400h-2zM14.500 11H20v2.400h-5.500zM4 16h8v2.400H4zM15.500 15h2v4.400h-2z',
+  photo: 'M3 5h18v14H3zM5.200 7.200v7.200l3.600-3.600 3.900 3.900 2.600-2.600 3.500 3.500V7.200zM15.500 8.300a1.500 1.500 0 1 1 0 3 1.500 1.500 0 0 1 0-3z',
+};
+export function icon(name, size = 24) {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', size); s.setAttribute('height', size); s.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(s.namespaceURI, 'path'); p.setAttribute('d', paths[name]); p.setAttribute('fill', 'currentColor'); p.setAttribute('fill-rule', 'evenodd');
+  s.append(p); return s;
+}
+export const store = {
+  get(k, d) { try { const v = localStorage.getItem('couch.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('couch.' + k, JSON.stringify(v)); } catch {} },
+};
+export const clock = s => { s = Math.max(0, Math.floor(s || 0)); const m = Math.floor(s / 60) % 60, o = Math.floor(s / 3600), x = String(s % 60).padStart(2, '0'); return o ? `${o}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
+export const dark = c => { const n = parseInt(c.slice(1), 16); return (n >> 16) * .3 + ((n >> 8) & 255) * .59 + (n & 255) * .11 < 150; };
+export const PLAYER_COLORS = ['#ff5a3c', '#5bb8f2', '#ffb930', '#6fdcb8', '#f58ac0', '#c9b6ff', '#d9e25a', '#fbeed3'];
+export const webURL = u => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : null; } catch { return null; } };
