@@ -173,8 +173,17 @@ function launch(item) {
     setTimeout(() => dispatchEvent(new Event('couch-go')), 250);
     return;
   }
+  if (store.get('mark', '') === code && !item.nomark) { // the Couch bookmark is on this iPad: go there in this same window
+    el.replaceChildren(h('h1', {}, item.t), h('p', {}, 'When it opens, tap ', h('b', {}, 'Couch'), " in Safari's Favorites. Then your phone is in control."));
+    try { sessionStorage.setItem('couch.on', 1); } catch {}
+    push(); link.all({ t: '$move' }); return setTimeout(() => { if (over === 'launch') location.href = url; }, 2200);
+  }
+  if (store.get('mark', '') === code) {
+    el.replaceChildren(h('h1', {}, item.t), h('p', {}, `${item.t} doesn't let the phone in, so use it by touch. Safari's back button returns here.`), h('a.go', { href: url }, `Open ${item.t}`), h('button.x', { 'aria-label': 'Close', onclick: () => { closeOver(); push(); } }, icon('x', 26)));
+    return push();
+  }
   el.replaceChildren(h('h1', {}, item.t), h('p', {}, `To use ${item.t} right here, with the phone in control and Home to come back, do the one-time setup on this iPad. It takes about 3 minutes and covers every app.`),
-    h('a.go', { href: 'setup.html' }, 'Set it up'), h('a.alt', { href: url, target: '_blank', rel: 'noopener' }, `Open ${item.t} without the phone`), h('button.x', { 'aria-label': 'Close', onclick: () => { closeOver(); push(); } }, icon('x', 26)));
+    h('a.go', { href: 'setup.html' }, 'Set it up'), h('a.alt', { href: url }, `Open ${item.t} without the phone`), h('button.x', { 'aria-label': 'Close', onclick: () => { closeOver(); push(); } }, icon('x', 26)));
   push();
 }
 function showPair() {
@@ -219,7 +228,7 @@ function state() {
   return {
     t: 'state', layer: over || layer, sleep: sleepAt, saver: settings.saver, city: settings.city, key: settings.ytKey,
     now: now && { id: now.id, k: now.k, t: d ? deck.title : now.t, s: now.s, c: now.c, playing: d ? deck.playing : true, pos: d ? deck.pos : 0, dur: d ? deck.dur : 0 },
-    sound, spot, own: deck.own && !!deck.item || undefined, tvName: device(), screens: [...screens.values()].map(({ id, name }) => ({ id, name })), helper: !!helper(), item: over === 'launch' ? $('#launch h1')?.textContent : undefined,
+    sound, spot, own: deck.own && !!deck.item || undefined, tvName: device(), screens: [...screens.values()].map(({ id, name }) => ({ id, name })), helper: !!helper() || store.get('mark', '') === code, mark: !helper() && store.get('mark', '') === code || undefined, item: over === 'launch' ? $('#launch h1')?.textContent : undefined,
     muted: deck.muted, vol: deck.vol, volNote: deck.volNote || undefined, tap: deck.tapping || undefined,
     queue: queue.map(q => ({ id: q.id, t: q.t, c: q.c })), people: [...people.values()].filter(p => p.here).map(({ id, name, color }) => ({ id, name, color })),
   };
@@ -462,8 +471,11 @@ $('.wave').append(...Array.from({ length: 23 }, (_, i) => h('i', { style: { '--h
 drawRows();
 // Coming back from Netflix: no start screen, straight to the shelves. The next touch, if any, switches sound on.
 let back; try { back = sessionStorage.getItem('couch.on'); } catch {}
+let brought; if (location.hash.startsWith('#from=')) { back = 1; try { brought = JSON.parse(decodeURIComponent(location.hash.slice(6))); } catch {} history.replaceState(null, '', location.pathname + location.search); }
 if (MIRROR) startMirror();
 else if (back) { $('#second').remove(); $('#power').remove(); try { const s = sessionStorage.getItem('couch.sound'); if (s && s !== 'tv') { people.has(s) || people.set(s, { id: s, name: 'the', color: PLAYER_COLORS[0] }); setSound(s); } } catch {} awake(); skyFor(); addEventListener('pointerdown', () => { if (!deck.item) deck.unlock(); host.unlock(); deck.wire(host.ac); awake(); }, { once: true }); }
 addEventListener('couch-pending', () => { let it; try { it = valid(JSON.parse(document.documentElement.dataset.couchPending)); } catch {} if (it) open(it); });
+if (brought) { const it = valid(brought); if (it) setTimeout(() => open(it), 300); }
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); }); // Safari's own back button
 document.documentElement.dataset.couchReady = 1; dispatchEvent(new Event('couch-ready'));
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -17,24 +17,38 @@ li::before{content:counter(n);font-size:32px;font-weight:600;letter-spacing:-.04
 h2{font-size:25px}li p{font-size:18px;color:#c9c9cf;margin-top:8px}li b{color:var(--ink);font-weight:550}
 a.go{display:inline-block;margin-top:16px;padding:14px 24px;border-radius:28px;background:var(--ink);color:#09090b;font-weight:600;font-size:18px;text-decoration:none}
 #done{margin-top:32px;padding:20px 24px;border-radius:20px;background:#3dd68c;color:#09090b;font-weight:550;font-size:19px}
+button.go{display:inline-block;margin-top:16px;padding:14px 24px;border:0;border-radius:28px;background:var(--ink);color:#09090b;font:inherit;font-weight:600;font-size:18px}
+button.done{background:#3dd68c}
+#code{user-select:all;-webkit-user-select:all}
+textarea{width:100%;height:92px;margin-top:12px;border:0;border-radius:16px;background:#1f1f23;color:#b4b4bc;padding:14px;font:14px ui-monospace,monospace}
 </style>
 </head>
 <body>
 <main>
   <h1>Netflix and Disney+ in Couch</h1>
-  <p>Do this once, on the iPad, in Safari. After that you pick Netflix, Disney+ or Hulu in Couch, it opens in this same window, the phone controls it, and Home brings you back.</p>
-  <p id="done" hidden>Phone control is on. You're all set.</p>
+  <p>Do this once, on the iPad, in Safari. Nothing to install. You make one bookmark, and tapping it hands Netflix, Disney+, Hulu, Prime Video and others to your phone.</p>
+  <div id="done" hidden><b>It works.</b> Now open Couch and pick Netflix. When it opens, tap the Couch bookmark once.<br><a class="go" href="index.html?tv">Open Couch</a></div>
   <ol>
-    <li><div><h2>Get Userscripts</h2><p>A free, open source Safari add-on from the App Store.</p><a class="go" href="https://apps.apple.com/us/app/userscripts/id1463298887">Open the App Store</a></div></li>
-    <li><div><h2>Turn it on</h2><p>Open <b>Settings</b>, then <b>Apps</b>, <b>Safari</b>, <b>Extensions</b>, <b>Userscripts</b>. Switch it on and set <b>All Websites</b> to <b>Allow</b>.</p></div></li>
-    <li><div><h2>Add Couch to it</h2><p>Open the page below. Then tap the <b>extensions button</b> in Safari's address bar, choose <b>Userscripts</b>, and tap <b>Install</b>.</p><a class="go" href="https://raw.githubusercontent.com/davu1davi/ipad-tv/main/helper/couch.user.js">Open the Couch add-on</a></div></li>
-    <li><div><h2>Come back to Couch</h2><p>Always open Couch in Safari. If you use a Home Screen icon, turn off <b>Open as Web App</b> when you add it.</p><a class="go" href="index.html?tv">Back to Couch</a></div></li>
+    <li><div><h2>Copy this</h2><p>Tap the button. It copies a short piece of text you'll paste in step 3.</p><button class="go" id="copy">Copy the text</button><textarea id="text" readonly hidden></textarea></div></li>
+    <li><div><h2>Make a bookmark of this page</h2><p>Tap the <b>Share</b> button (the square with an arrow), then <b>Add to Favorites</b> (or <b>Add Bookmark</b>, and choose Favorites). Name it <b>Couch</b> and save.</p></div></li>
+    <li><div><h2>Paste into it</h2><p>Open Safari's <b>bookmarks</b> (the book, or the sidebar button) and go to <b>Favorites</b>. Touch and hold <b>Couch</b>, then tap <b>Edit</b>. Erase the web address, paste the text, and save.</p></div></li>
+    <li><div><h2>Try it here</h2><p>With this page open, tap the <b>Couch</b> bookmark. The top of this page turns green.</p></div></li>
+    <li><div><h2>Keep it in reach</h2><p>In <b>Settings</b>, <b>Apps</b>, <b>Safari</b>, switch on <b>Show Favorites Bar</b>. Then Couch is always one tap away.</p></div></li>
   </ol>
-  <p>Sign in to each app on the iPad the first time. Your passwords go only to the app itself.</p>
+  <p>Sign in to each app on the iPad the first time. If the phone ever stops working inside Netflix, tap the bookmark again.</p>
 </main>
-<script>
-const check = () => { if (document.documentElement.dataset.couchHelper) document.getElementById('done').hidden = false; };
-check(); setInterval(check, 1000);
+<script type="module">
+import { $, store } from './js/ui.js';
+import { rid } from './js/link.js';
+let code = store.get('code', ''); if (!/^[A-Z0-9]{6}$/.test(code)) store.set('code', code = rid(6));
+const home = new URL('index.html?tv', location.href).href, live = new URL('../helper/live.js', location.href).href;
+const text = `javascript:(function(){window.__couch={code:'${code}',home:'${home}'};var s=document.createElement('script');s.src='${live}?'+Date.now();document.documentElement.appendChild(s)})()`;
+$('#text').value = text;
+$('#copy').onclick = async () => {
+  const b = $('#copy'); try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; b.classList.add('done'); } catch { $('#text').hidden = false; $('#text').select(); b.textContent = 'Hold the text below, then Copy'; }
+};
+const check = () => { const d = document.documentElement.dataset; if (!d.couchMark && !d.couchHelper) return; if (d.couchMark) store.set('mark', window.__couch.code); if (window.__couch && window.__couch.code !== code) return; $('#done').hidden = false; scrollTo({ top: 0, behavior: 'smooth' }); };
+addEventListener('couch-mark', check); check();
 </script>
 </body>
 </html>

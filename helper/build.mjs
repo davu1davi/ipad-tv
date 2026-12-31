@@ -8,7 +8,7 @@ const match = ['https://raw.githack.com/davu1davi/ipad-tv/*', 'https://davu1davi
 writeFileSync(at('couch.user.js'), `// ==UserScript==
 // @name         Couch
 // @description  Lets the Couch phone remote control Netflix and other streaming sites in Safari on this iPad.
-// @version      1.1.1
+// @version      1.2.0
 ${match.map(m => `// @match        ${m}`).join('\n')}
 // @grant        GM.getValue
 // @grant        GM.setValue
@@ -19,6 +19,16 @@ ${match.map(m => `// @match        ${m}`).join('\n')}
 // ==/UserScript==
 (() => {
 'use strict';
+${link}
+${src}
+})();
+`);
+
+// The same thing for a Safari bookmark, which needs no extension.
+writeFileSync(at('live.js'), `(() => {
+'use strict';
+if (window.__couchLive && !document.documentElement.dataset.couchMark) return; window.__couchLive = 1; // tapped twice
+const BOOKMARK = 1;
 ${link}
 ${src}
 })();

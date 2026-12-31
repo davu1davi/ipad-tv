@@ -34,21 +34,28 @@ function connect() {
   const l = link = new RemoteLink(code, id, { name }, { state: s => link === l && status(s), message: m => link === l && hear(m), rtt: () => {} });
 }
 let lostTimer;
+let away = ''; // the iPad went to a streaming site and waits for one tap there
 function status(s) {
+  if (s === 'moving' && state?.mark && state.item) away = state.item; // until the iPad speaks again
   const [text, color] = { connecting: ['Looking for the TV', '#ffc53d'], relay: ['Connected', '#3dd68c'], direct: ['Connected', '#3dd68c'], moving: ['Switching', '#ffc53d'], lost: ['TV not answering', '#ff5d5d'] }[s];
-  $('#status').textContent = text; $('#status').style.setProperty('--s', color);
+  $('#status').textContent = away ? 'Waiting' : text; drawAway(); $('#status').style.setProperty('--s', color);
   clearTimeout(lostTimer); if (s === 'connecting') lostTimer = setTimeout(() => note('Is Couch open on the iPad? Check the code too.'), 12000);
   if (s === 'lost') { showPad(null); }
 }
 function hear(m) {
   if (m.t === 'you') { offerSpotify(); const k = store.get('ytKeyNew', ''); if (k) { send({ t: 'set', k: 'ytKey', v: k }); store.set('ytKeyNew', ''); note('YouTube search is on'); } me = m; document.documentElement.style.setProperty('--me', m.color); }
-  else if (m.t === 'state') { state = m; stateAt = Date.now(); drawNow(); if (tab === 'more') drawMore(); else moreKey = ''; }
+  else if (m.t === 'state') { if (away) { away = ''; $('#status').textContent = 'Connected'; } state = m; drawAway(); stateAt = Date.now(); drawNow(); if (tab === 'more') drawMore(); else moreKey = ''; }
   else if (m.t === 'mine') { mine = m.items; if (tab === 'watch') drawWatch(); }
   else if (m.t === 'pad') showPad(m.pad);
   else if (m.t === 'sync') { if (spotify.connected()) player.follow(m.app === id ? m : {}); earSync(m); }
   else if (m.t === 'spot') player.next();
   else if (m.t === 'beep') { if (ears) synth.beep(...m.a); }
   else if (m.t === 'noise') { if (ears) synth.hiss(m); }
+}
+
+function drawAway() {
+  const box = $('#away'), on = !!away; box.hidden = !on; if (!on) return;
+  box.replaceChildren(h('b', {}, `One tap on the iPad`), h('p', {}, `When ${away} is open, tap Couch in Safari's Favorites. Then this phone takes over.`));
 }
 
 // ---------- this phone as the speaker ----------
@@ -256,7 +263,7 @@ function drawMore() {
     h('h3', {}, 'Where the sound comes out'), seg([[s.tvName || 'TV', 'tv'], ['This phone', id], ...(s.screens || []).map(x => [x.name, x.id])], s.sound || 'tv', v => { if (v === id) listen(true); else { ears = false; stopEars(); set('sound', v); } }), h('p', {}, 'Netflix, Disney+ and other copy-protected apps always sound on the iPad. For those, connect the iPad to the car by Bluetooth.'),
     s.sound === id && [h('p', {}, 'Voices not matching the lips? Nudge the sound.'), h('div.trim', {}, h('button.soft', { onclick: () => nudgeSound(.05) }, 'Earlier'), h('b', {}, trim ? `${trim > 0 ? '+' : '−'}${Math.abs(trim).toFixed(2)} s` : 'In step'), h('button.soft', { onclick: () => nudgeSound(-.05) }, 'Later'))],
     h('h3', {}, 'Second screen'), h('p', {}, (s.screens || []).length ? `Mirroring now: ${s.screens.map(x => x.name).join(', ')}` : 'Open this link on a computer or another iPad and it shows the same thing.'), h('button.soft', { onclick: shareScreen }, 'Send the link'),
-    h('h3', {}, 'App control'), h('p', {}, s.helper ? 'On. This phone can drive Netflix and the other apps, and Home brings you back.' : 'Off. A one-time setup on the iPad lets this phone drive Netflix and the other apps.'), !s.helper && h('button.soft', { onclick: () => { cmd('setup'); note('Look at the iPad'); } }, 'Set it up on the iPad'),
+    h('h3', {}, 'App control'), h('p', {}, s.mark ? 'On. Pick an app here, tap the Couch bookmark on the iPad when it opens, and this phone takes over.' : s.helper ? 'On. This phone can drive Netflix and the other apps, and Home brings you back.' : 'Off. A one-time setup on the iPad lets this phone drive Netflix and the other apps.'), !s.helper && h('button.soft', { onclick: () => { cmd('setup'); note('Look at the iPad'); } }, 'Set it up on the iPad'),
     h('h3', {}, 'Data saver'), seg([['On', true], ['Off', false]], s.saver, v => set('saver', v)), h('p', {}, 'On keeps video around 480p, which suits a hotspot. It applies to the next thing you play.'),
     h('h3', {}, 'Sleep timer'), seg([['Off', 0], ['15', 15], ['30', 30], ['60', 60], ['90', 90]], s.sleep ? -1 : 0, v => cmd('sleep', v)), s.sleep ? h('p', {}, `The TV sleeps at ${new Date(s.sleep).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`) : '',
     h('h3', {}, 'Weather on the TV'), h('p', {}, s.city ? `Showing ${s.city}. Clear it to follow the iPad again.` : 'Follows the iPad as you travel. Type a city only if you want a different one.'), field('City', s.city, 'city'),

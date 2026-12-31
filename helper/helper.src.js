@@ -3,8 +3,11 @@ const root = document.documentElement;
 const COUCH = /^(https:\/\/raw\.githack\.com\/davu1davi\/ipad-tv\/|https:\/\/davu1davi\.github\.io\/ipad-tv\/|http:\/\/localhost:\d+\/)/;
 const HOSTS = ['netflix.com', 'youtube.com', 'spotify.com', 'disneyplus.com', 'hulu.com', 'primevideo.com', 'amazon.com', 'hbomax.com', 'max.com', 'peacocktv.com', 'paramountplus.com', 'apple.com', 'tubitv.com', 'espn.com', 'crunchyroll.com', 'twitch.tv', 'tiktok.com'];
 const okHost = u => { try { const x = new URL(u); return (x.protocol === 'https:' && HOSTS.some(d => x.hostname === d || x.hostname.endsWith('.' + d))) || (x.hostname === 'localhost' && location.hostname === 'localhost'); } catch { return false; } };
-const load = async () => { try { return JSON.parse(await GM.getValue('session', 'null')); } catch { return null; } };
-const save = s => GM.setValue('session', JSON.stringify(s));
+// Two ways in: the Userscripts extension (GM), or a Safari bookmark that loads live.js (window.__couch).
+const MARK = typeof BOOKMARK !== 'undefined' && window.__couch;
+const load = async () => { if (MARK) return { url: location.href, saver: true, sid: 'mark', at: Date.now(), ...NAMES.find(n => n.re.test(location.hostname)), ...MARK }; try { return JSON.parse(await GM.getValue('session', 'null')); } catch { return null; } };
+const NAMES = [['Netflix', '#d40914', /netflix\.com$/], ['Disney+', '#1b4fd1', /disneyplus\.com$/], ['Hulu', '#1ce783', /hulu\.com$/], ['Prime Video', '#1a98ff', /(primevideo|amazon)\.com$/], ['HBO Max', '#6a5cff', /(hbomax|max)\.com$/], ['Paramount+', '#0a5cff', /paramountplus\.com$/], ['Tubi', '#8b3dff', /tubitv\.com$/], ['ESPN', '#d11a22', /espn\.com$/], ['Crunchyroll', '#f47521', /crunchyroll\.com$/], ['This page', '#33333a', /./]].map(([name, c, re]) => ({ name, c, re }));
+const save = s => MARK ? Promise.resolve() : GM.setValue('session', JSON.stringify(s));
 
 
 // Volume for a page's own player. An iPad ignores the normal volume setting, so the sound goes through a control of ours.
@@ -163,7 +166,7 @@ async function onSite() {
   const toggle = () => { const v = video(); if (!v) return; v.paused ? start(v) : v.pause(); setTimeout(push, 200); };
   const SKIP = /^(skip (intro|recap|credits|ad|ads)|skip|next episode|continue watching|keep watching|play next.*)$/i;
 
-  async function leave(pending) { if (gone) return; gone = true; clearInterval(timer); link.all({ t: '$move' }); try { sessionStorage.removeItem('couch.sid'); } catch {} await save({ pending, at: Date.now() }); setTimeout(() => { location.href = COUCH.test(s.home) ? s.home : 'https://davu1davi.github.io/ipad-tv/v3/index.html?tv'; }, 80); }
+  async function leave(pending) { if (gone) return; gone = true; clearInterval(timer); link.all({ t: '$move' }); try { sessionStorage.removeItem('couch.sid'); } catch {} await save({ pending, at: Date.now() }); const home = COUCH.test(s.home) ? s.home : 'https://davu1davi.github.io/ipad-tv/v3/index.html?tv'; setTimeout(() => { location.href = home + (MARK ? '#from=' + encodeURIComponent(JSON.stringify(pending || 0)) : ''); }, 80); }
   function back() {
     if (browse && watching(video())) { browse = false; at = null; ring.classList.remove('on'); return; }
     if (location.pathname === s.start) return leave();
@@ -233,8 +236,10 @@ async function onSite() {
   });
   setInterval(() => { const v = video(); if (vol < 100 && v && v !== heard) { heard = v; mixer(v, vol); } if (gone || !here.size) return; const m = state(), sig = JSON.stringify([m.now.t, m.now.playing, m.typing?.ph, m.secret, m.tap, m.now.dur | 0]); if (sig !== last) push(); }, 1000);
   setInterval(() => { if (!gone && here.size) push(); }, 10000);
+  if (MARK) say('Your phone is in control', 3500);
   addEventListener('focusin', () => setTimeout(push, 50), true);
   addEventListener('scroll', () => at && place(), true); addEventListener('resize', () => at && place());
 }
 
-if (window.top !== window) onFrame(); else if (COUCH.test(location.href) && !/^\/_t\//.test(location.pathname)) onCouch(); else onSite();
+if (MARK && COUCH.test(location.href) && !/^\/_t\//.test(location.pathname)) { root.dataset.couchMark = '1'; dispatchEvent(new Event('couch-mark')); } // tried out on the setup page
+else if (window.top !== window) onFrame(); else if (COUCH.test(location.href) && !/^\/_t\//.test(location.pathname)) onCouch(); else onSite();

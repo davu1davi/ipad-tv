@@ -22,6 +22,8 @@ It is a static site: put the folder on any HTTPS host. The only build step is `n
 
 **App control.** Streaming sites refuse to run inside another page. `helper/couch.user.js` runs in Safari through the free Userscripts extension. The TV goes to the real site, the helper takes over the phone link there, and Home comes back. It only acts on the sites in its list, only after Couch opened them, and never types passwords.
 
+`helper/live.js` is the same control for people without the extension: `v3/setup.html` makes a Safari bookmark that loads it into the site with one tap. Peacock and Apple TV block that, so there it needs the extension.
+
 **Weather.** Uses the iPad's location, rounded to about a kilometre, with Open-Meteo and BigDataCloud.
 
 **Adding things.** Channels, playlists and apps are plain lists in `v3/js/catalog.js`. Games live in `v3/games/`. After changing files, bump `CACHE` in `v3/sw.js`.
