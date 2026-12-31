@@ -47,6 +47,7 @@ function hear(m) {
   else if (m.t === 'state') { if (away) { away = ''; $('#status').textContent = 'Connected'; } state = m; drawAway(); stateAt = Date.now(); drawNow(); if (tab === 'more') drawMore(); else moreKey = ''; }
   else if (m.t === 'mine') { mine = m.items; if (tab === 'watch') drawWatch(); }
   else if (m.t === 'pad') showPad(m.pad);
+  else if (m.t === 'connect') spotify.connected() ? offerSpotify() : connectSpotify();
   else if (m.t === 'sync') { if (spotify.connected()) player.follow(m.app === id ? m : {}); earSync(m); }
   else if (m.t === 'spot') player.next();
   else if (m.t === 'beep') { if (ears) synth.beep(...m.a); }
@@ -97,6 +98,7 @@ async function offerSpotify() { // tell the TV whose Spotify it can use, and wha
   if (Date.now() - libraryAt < 6e5) return; libraryAt = Date.now();
   try { library = await spotify.library(); send({ t: 'spot', on: true, items: library }); if (tab === 'watch') drawWatch(); } catch (e) { libraryAt = 0; note(e.why ? e.message : 'No connection to Spotify'); if (e.why === 'signin') forgetSpotify(); }
 }
+const connectSpotify = () => { location.href = '../spotify.html' + (store.get('spId', '') ? '?go' : ''); };
 function forgetSpotify() { spotify.signOut(); library = []; libraryAt = 0; player.drop(); send({ t: 'spot', on: false }); moreKey = ''; if (tab === 'more') drawMore(); }
 function drawWake(item) { // the Spotify app only listens once it has been opened
   const box = $('#wake'); box.hidden = !item; if (!item) return box.replaceChildren();
@@ -190,7 +192,8 @@ function drawSheet() {
 const play = item => {
   buzz(12);
   if (item.id === 'app:YouTube') { go('search'); hints(); return $('#q').focus(); }
-  if (item.id === 'app:Spotify' && library.length) { shelf = 'spot'; return go('watch'); }
+  if (item.connect || item.id === 'app:Spotify' && !library.length) return spotify.connected() ? offerSpotify() : connectSpotify();
+  if (item.id === 'app:Spotify') { shelf = 'music'; return go('watch'); }
   if (item.k === 'm3u') { send({ t: 'm3u', url: item.url }); return note('Adding those channels'); }
   send({ t: 'play', item: slim(item) }); note(item.k !== 'app' ? `Playing ${item.t}` : item.go && !state?.helper ? `${item.t} is on the TV` : state?.helper ? `Opening ${item.t}` : `Opening ${item.t}`); if (item.k === 'app') go('remote');
 };
@@ -206,7 +209,7 @@ function card(i) {
     canQueue(i) && h('button.add', { 'aria-label': `Add ${i.t} to up next`, onclick: () => queue(i) }, icon('plus', 20)));
 }
 function drawWatch() {
-  const all = [SHELVES[0], ...(library.length ? [{ id: 'spot', t: 'Your Spotify', items: library }] : []), ...(mine.length ? [{ id: 'mine', t: 'My list', items: mine }] : []), ...SHELVES.slice(1)];
+  const all = [SHELVES[0], ...(mine.length ? [{ id: 'mine', t: 'My list', items: mine }] : []), ...SHELVES.slice(1).map(r => (r.id === 'music' && library.length ? { ...r, items: library } : r))];
   if (!all.some(r => r.id === shelf)) shelf = 'apps';
   $('#chips').replaceChildren(...all.map(r => h('button' + (r.id === shelf ? '.on' : ''), { onclick: () => { shelf = r.id; drawWatch(); $('#tab-watch').scrollTop = 0; } }, r.t)));
   const row = all.find(r => r.id === shelf);
@@ -251,7 +254,7 @@ async function search(q) {
 let moreKey = '';
 const set = (k, v) => { buzz(); send({ t: 'set', k, v }); };
 function drawMore() {
-  const s = state || {}, sig = JSON.stringify([spotify.connected(), s.sound, s.screens, trim, ears, s.helper, s.layer, s.saver, s.city, !!s.key, s.sleep, s.people]);
+  const s = state || {}, sig = JSON.stringify([spotify.connected(), s.sound, s.screens, trim, ears, s.helper, s.mark, s.tvName, s.layer, s.saver, s.city, !!s.key, s.sleep, s.people]);
   if (sig === moreKey || $('#tab-more').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; moreKey = sig;
   const seg = (opts, val, fn) => h('div.seg', {}, opts.map(([t, v]) => h('button' + (v === val ? '.on' : ''), { onclick: () => fn(v) }, t)));
   const field = (ph, val, k, done) => { const i = h('input', { placeholder: ph, value: val || '', autocomplete: 'off', 'aria-label': ph }); return h('form.with', { onsubmit: e => { e.preventDefault(); i.blur(); done ? done(i) : (set(k, i.value.trim()), note('Saved')); } }, i, h('button.soft', {}, 'Save')); };
@@ -263,7 +266,7 @@ function drawMore() {
     h('h3', {}, 'Where the sound comes out'), seg([[s.tvName || 'TV', 'tv'], ['This phone', id], ...(s.screens || []).map(x => [x.name, x.id])], s.sound || 'tv', v => { if (v === id) listen(true); else { ears = false; stopEars(); set('sound', v); } }), h('p', {}, 'Netflix, Disney+ and other copy-protected apps always sound on the iPad. For those, connect the iPad to the car by Bluetooth.'),
     s.sound === id && [h('p', {}, 'Voices not matching the lips? Nudge the sound.'), h('div.trim', {}, h('button.soft', { onclick: () => nudgeSound(.05) }, 'Earlier'), h('b', {}, trim ? `${trim > 0 ? '+' : '−'}${Math.abs(trim).toFixed(2)} s` : 'In step'), h('button.soft', { onclick: () => nudgeSound(-.05) }, 'Later'))],
     h('h3', {}, 'Second screen'), h('p', {}, (s.screens || []).length ? `Mirroring now: ${s.screens.map(x => x.name).join(', ')}` : 'Open this link on a computer or another iPad and it shows the same thing.'), h('button.soft', { onclick: shareScreen }, 'Send the link'),
-    h('h3', {}, 'App control'), h('p', {}, s.mark ? 'On. Pick an app here, tap the Couch bookmark on the iPad when it opens, and this phone takes over.' : s.helper ? 'On. This phone can drive Netflix and the other apps, and Home brings you back.' : 'Off. A one-time setup on the iPad lets this phone drive Netflix and the other apps.'), !s.helper && h('button.soft', { onclick: () => { cmd('setup'); note('Look at the iPad'); } }, 'Set it up on the iPad'),
+    h('h3', {}, 'App control'), h('p', {}, s.tvName === 'Computer' && (s.mark || !s.helper) ? 'Let Netflix and the other apps open full screen on the computer with this phone already in control. Set it up once.' : s.mark ? 'On. Pick an app here, tap the Couch bookmark on the iPad when it opens, and this phone takes over.' : s.helper ? 'On. This phone can drive Netflix and the other apps, and Home brings you back.' : 'Off. A one-time setup on the iPad lets this phone drive Netflix and the other apps.'), (s.mark || !s.helper) && h('button.soft', { onclick: () => { cmd('setup'); note(`Look at the ${s.tvName === 'Computer' ? 'computer' : 'iPad'}`); } }, s.tvName === 'Computer' ? 'Make it automatic' : 'Set it up on the iPad'),
     h('h3', {}, 'Data saver'), seg([['On', true], ['Off', false]], s.saver, v => set('saver', v)), h('p', {}, 'On keeps video around 480p, which suits a hotspot. It applies to the next thing you play.'),
     h('h3', {}, 'Sleep timer'), seg([['Off', 0], ['15', 15], ['30', 30], ['60', 60], ['90', 90]], s.sleep ? -1 : 0, v => cmd('sleep', v)), s.sleep ? h('p', {}, `The TV sleeps at ${new Date(s.sleep).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`) : '',
     h('h3', {}, 'Weather on the TV'), h('p', {}, s.city ? `Showing ${s.city}. Clear it to follow the iPad again.` : 'Follows the iPad as you travel. Type a city only if you want a different one.'), field('City', s.city, 'city'),

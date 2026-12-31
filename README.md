@@ -24,6 +24,8 @@ It is a static site: put the folder on any HTTPS host. The only build step is `n
 
 `helper/live.js` is the same control for people without the extension: `v3/setup.html` makes a Safari bookmark that loads it into the site with one tap. Peacock and Apple TV block that, so there it needs the extension.
 
+`helper/extension/` (zipped as `helper/couch-chrome.zip`) is the same control as an add-on for Chrome or Edge on a computer. It starts by itself and keeps the window full screen from Couch to Netflix and back. `node helper/build.mjs` makes all three.
+
 **Weather.** Uses the iPad's location, rounded to about a kilometre, with Open-Meteo and BigDataCloud.
 
 **Adding things.** Channels, playlists and apps are plain lists in `v3/js/catalog.js`. Games live in `v3/games/`. After changing files, bump `CACHE` in `v3/sw.js`.

@@ -1,0 +1,47 @@
+{
+  "manifest_version": 3,
+  "name": "Couch",
+  "version": "1.0.0",
+  "description": "Lets your phone control Netflix and other streaming sites opened from Couch.",
+  "icons": {
+    "512": "icon.png"
+  },
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://davu1davi.github.io/ipad-tv/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://davu1davi.github.io/ipad-tv/*",
+        "https://*.netflix.com/*",
+        "https://*.youtube.com/*",
+        "https://*.spotify.com/*",
+        "https://*.disneyplus.com/*",
+        "https://*.hulu.com/*",
+        "https://*.primevideo.com/*",
+        "https://*.hbomax.com/*",
+        "https://*.max.com/*",
+        "https://*.peacocktv.com/*",
+        "https://*.paramountplus.com/*",
+        "https://*.tubitv.com/*",
+        "https://*.espn.com/*",
+        "https://*.crunchyroll.com/*",
+        "https://*.twitch.tv/*",
+        "https://*.tiktok.com/*",
+        "https://tv.apple.com/*",
+        "https://www.amazon.com/gp/video/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_end",
+      "all_frames": true
+    }
+  ]
+}

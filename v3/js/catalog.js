@@ -4,7 +4,8 @@
 const app = (t, url, c, s, logo, go) => ({ id: 'app:' + t, k: 'app', t, url, c, s, logo, go });
 const live = (t, url, c, s) => ({ id: 'hls:' + t, k: 'hls', t, url, c, s });
 const yt = (t, ch, c, s, a) => ({ id: 'yt:' + ch, k: 'yt', t, list: 'UU' + ch.slice(2), c, s, round: true, art: `https://yt3.googleusercontent.com/${a}=s240-c-k-c0x00ffffff-no-rj` });
-const sp = (t, uri, c, a) => ({ id: 'sp:' + uri, k: 'sp', t, uri, c, s: 'Spotify playlist', square: true, art: 'https://i.scdn.co/image/' + a });
+// Spotify's shelf holds only the person's own playlists. Until a phone has connected, it is this one tile.
+export const CONNECT = { id: 'spotify:connect', k: 'app', t: 'Connect your Spotify', c: '#1db954', s: 'Then your own playlists show up here', logo: 'spotify', connect: true };
 const tw = (t, ch, c, s) => ({ id: 'tw:' + ch, k: 'tw', t, ch, c, s });
 const radio = (t, url, c, s) => ({ id: 'radio:' + t, k: 'radio', t, url, c, s });
 const film = (ia, t, y, c) => ({ id: 'ia:' + ia, k: 'ia', ia, t, s: y ? `Film, ${y}` : 'Classic comedy', c, art: 'https://archive.org/services/img/' + ia });
@@ -15,7 +16,7 @@ export const ROWS = [
   { id: 'apps', t: 'Apps', items: [
     app('Netflix', 'https://www.netflix.com/browse', '#d40914', 'Series, films and games', 'netflix'),
     app('YouTube', 'https://www.youtube.com', '#e0231c', 'Channels, search and shared links', 'youtube', 'youtube'),
-    app('Spotify', 'https://open.spotify.com', '#1db954', 'Playlists on the big screen', 'spotify', 'music'),
+    app('Spotify', 'https://open.spotify.com', '#1db954', 'Your playlists', 'spotify', 'music'),
     app('Disney+', 'https://www.disneyplus.com/home', '#1b4fd1', 'Disney, Pixar, Marvel, Star Wars'),
     app('Hulu', 'https://www.hulu.com/hub/home', '#1ce783', 'Next-day TV and originals'),
     app('Prime Video', 'https://www.primevideo.com', '#1a98ff', 'Films, series and live sport'),
@@ -47,25 +48,7 @@ export const ROWS = [
     yt("Tonight Show", "UC8-Th83bH_thdKZDJCrn88g", "#154172", "Interviews and games", "XAwGM8LsWiRxwrWEemBCsY1ALJnTNZo5kY09wSijFwaiD_sFAA0u7Jr-X1vtQ6EQWiApC--i5Q"),
     yt("NPR Music", "UC4eYXhJI4-7wSWc8UNRwD4A", "#2678b6", "Tiny Desk concerts", "IXJZjJSYR9kfnUcHwIzAYjunIfovC2QYOOAseZxrDHBwvCKQEHBNcdC6PmNxn8EALE357U3vvhE"),
   ] },
-  { id: 'music', t: 'Spotify', items: [
-    sp("Today's Top Hits", 'playlist/37i9dQZF1DXcBWIGoYBM5M', "#1db954", "ab67706f000000029b225159885d147e0f77859c"),
-    sp("RapCaviar", 'playlist/37i9dQZF1DX0XUsuxWHRQd', "#4478b6", "ab67706f00000002ebd56456ae84dd6f91f644f7"),
-    sp("Viva Latino", 'playlist/37i9dQZF1DX10zKzsJ2jva', "#adcc5b", "ab67706f00000002808194cee8888d8bb490b721"),
-    sp("All Out 2010s", 'playlist/37i9dQZF1DX5Ejj0EkURtP', "#cc924f", "ab67706f00000002ddeb90231491c14812b062ff"),
-    sp("Rock Classics", 'playlist/37i9dQZF1DWXRqgorJj26U', "#ccbe56", "ab67706f00000002694bf33281695f3b7542a09a"),
-    sp("Hot Country", 'playlist/37i9dQZF1DX1lVhptIYRda', "#a97553", "ab67706f00000002e1da22d1c6e1e02cad3f374c"),
-    sp("lofi beats", 'playlist/37i9dQZF1DWWQRwui0ExPn', "#9b432c", "ab67706f00000002266beb50b0032b0f140a749e"),
-    sp("Peaceful Piano", 'playlist/37i9dQZF1DX4sWSpwq3LiO', "#795c47", "ab67706f0000000270e1fb7db7b45809d6a80377"),
-    sp("All Out 80s", 'playlist/37i9dQZF1DX4UtSsGT1Sbe', "#ccc48e", "ab67706f00000002bcd2d4d2cb1c004923c7c6ee"),
-    sp("All Out 90s", 'playlist/37i9dQZF1DXbTxeAdrVG2l', "#114172", "ab67706f000000021eb48d2e1cd771ef1c6abc39"),
-    sp("All Out 2000s", 'playlist/37i9dQZF1DX4o1oenSJRJd', "#911523", "ab67706f00000002043bfef44142136749fc2917"),
-    sp("mint", 'playlist/37i9dQZF1DX4dyzvuaRJ0n', "#cc2c8e", "ab67706f00000002fae5c1184a386aca1f0df3fc"),
-    sp("Beast Mode", 'playlist/37i9dQZF1DX76Wlfdnj7AP', "#4b5672", "ab67706f00000002f367481f06b565250cc7b139"),
-    sp("Chill Hits", 'playlist/37i9dQZF1DX4WYpdgoIcn6', "#ba8462", "ab67706f000000020408713c731caaf1f800615a"),
-    sp("Baila Reggaeton", 'playlist/37i9dQZF1DWY7IeIP1cdjF', "#1cc069", "ab67706f000000020411aef8b42854deb0da71e3"),
-    sp("Mood Booster", 'playlist/37i9dQZF1DX3rxVfibe1L0', "#3049b7", "ab67706f000000028191cc41d8585df6170b3e5e"),
-    sp("RNB X", 'playlist/37i9dQZF1DX4SBhb3fqCJd', "#cc5fa1", "ab67706f000000024af40a74a2a18fe9793f847f"),
-  ] },
+  { id: 'music', t: 'Spotify', items: [CONNECT] },
   { id: 'games', t: 'Games', items: [
     { id: 'game:hockey', k: 'game', g: 'hockey', t: 'Air Hockey', c: '#1f8fd1', s: '1 or 2 players. Your phone is the mallet.' },
     { id: 'game:trails', k: 'game', g: 'trails', t: 'Light Trails', c: '#ff5a3c', s: 'Up to 4. Swipe to turn, never touch a line.' },

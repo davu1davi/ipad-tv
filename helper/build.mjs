@@ -1,5 +1,7 @@
 // Joins v3/js/link.js and helper.src.js into the one file Safari's Userscripts extension needs: node helper/build.mjs
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 const at = p => new URL(p, import.meta.url);
 const link = readFileSync(at('../v3/js/link.js'), 'utf8').split('// ---- A remote: talks to one TV ----')[0].replace(/^export /gm, '');
 const src = readFileSync(at('helper.src.js'), 'utf8'), raw = 'https://raw.githubusercontent.com/davu1davi/ipad-tv/main/helper/couch.user.js';
@@ -27,9 +29,38 @@ ${src}
 // The same thing for a Safari bookmark, which needs no extension.
 writeFileSync(at('live.js'), `(() => {
 'use strict';
-if (window.__couchLive && !document.documentElement.dataset.couchMark) return; window.__couchLive = 1; // tapped twice
+if (document.documentElement.dataset.couchExt || window.__couchLive && !document.documentElement.dataset.couchMark) return; window.__couchLive = 1; // tapped twice
 const BOOKMARK = 1;
 ${link}
 ${src}
 })();
 `);
+
+// And as an add-on for Chrome or Edge on a computer: starts by itself and keeps the window full screen.
+const ext = at('extension/'); mkdirSync(ext, { recursive: true });
+const pages = match.filter(m => !m.includes('githack')), site = 'https://davu1davi.github.io/ipad-tv/';
+writeFileSync(new URL('manifest.json', ext), JSON.stringify({
+  manifest_version: 3, name: 'Couch', version: '1.0.0', description: 'Lets your phone control Netflix and other streaming sites opened from Couch.',
+  icons: { 512: 'icon.png' }, permissions: ['storage'], host_permissions: [site + '*'], background: { service_worker: 'background.js' },
+  content_scripts: [{ matches: pages, js: ['content.js'], run_at: 'document_end', all_frames: true }],
+}, null, 2) + '\n');
+writeFileSync(new URL('background.js', ext), `// Full screen that survives going from Couch to Netflix and back. A web page alone cannot do that.
+chrome.runtime.onMessage.addListener((m, from) => { if (m === 'full' && from.tab) chrome.windows.update(from.tab.windowId, { state: 'fullscreen' }); });
+// Just added: refresh Couch pages that are already open, so they notice.
+chrome.runtime.onInstalled.addListener(async () => {
+  const open = await chrome.tabs.query({ url: '${site}*' });
+  for (const t of open) chrome.tabs.reload(t.id);
+  const setup = open.find(t => t.url?.includes('setup.html')); if (setup) chrome.tabs.update(setup.id, { active: true });
+});
+`);
+writeFileSync(new URL('content.js', ext), `(() => {
+'use strict';
+const EXTENSION = 1;
+const GM = { getValue: async (k, d) => (await chrome.storage.local.get(k))[k] ?? d, setValue: (k, v) => chrome.storage.local.set({ [k]: v }) };
+${link}
+${src}
+})();
+`);
+writeFileSync(new URL('icon.png', ext), readFileSync(at('../v3/icons/tv-512.png')));
+rmSync(at('couch-chrome.zip'), { force: true });
+execFileSync('zip', ['-qX', '../couch-chrome.zip', 'manifest.json', 'background.js', 'content.js', 'icon.png'], { cwd: fileURLToPath(ext) });

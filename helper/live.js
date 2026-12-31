@@ -1,6 +1,6 @@
 (() => {
 'use strict';
-if (window.__couchLive && !document.documentElement.dataset.couchMark) return; window.__couchLive = 1; // tapped twice
+if (document.documentElement.dataset.couchExt || window.__couchLive && !document.documentElement.dataset.couchMark) return; window.__couchLive = 1; // tapped twice
 const BOOKMARK = 1;
 // The link between the TV and its remotes.
 //
@@ -227,6 +227,8 @@ const okHost = u => { try { const x = new URL(u); return (x.protocol === 'https:
 // Two ways in: the Userscripts extension (GM), or a Safari bookmark that loads live.js (window.__couch).
 const MARK = typeof BOOKMARK !== 'undefined' && window.__couch;
 const load = async () => { if (MARK) return { url: location.href, saver: true, sid: 'mark', at: Date.now(), ...NAMES.find(n => n.re.test(location.hostname)), ...MARK }; try { return JSON.parse(await GM.getValue('session', 'null')); } catch { return null; } };
+const EXT = typeof EXTENSION !== 'undefined'; // the Chrome add-on: it can also keep the window full screen
+const full = () => EXT && chrome.runtime.sendMessage('full').catch(() => {});
 const NAMES = [['Netflix', '#d40914', /netflix\.com$/], ['Disney+', '#1b4fd1', /disneyplus\.com$/], ['Hulu', '#1ce783', /hulu\.com$/], ['Prime Video', '#1a98ff', /(primevideo|amazon)\.com$/], ['HBO Max', '#6a5cff', /(hbomax|max)\.com$/], ['Paramount+', '#0a5cff', /paramountplus\.com$/], ['Tubi', '#8b3dff', /tubitv\.com$/], ['ESPN', '#d11a22', /espn\.com$/], ['Crunchyroll', '#f47521', /crunchyroll\.com$/], ['This page', '#33333a', /./]].map(([name, c, re]) => ({ name, c, re }));
 const save = s => MARK ? Promise.resolve() : GM.setValue('session', JSON.stringify(s));
 
@@ -269,12 +271,12 @@ function onFrame() {
 
 // On the Couch page itself: say we are here, carry a request over to the site, hand back what the phone asked for.
 function onCouch() {
-  root.dataset.couchHelper = '1';
+  root.dataset.couchHelper = '1'; if (EXT) { root.dataset.couchFull = '1'; addEventListener('couch-full', full); }
   addEventListener('couch-go', async () => {
     let d; try { d = JSON.parse(root.dataset.couchGo); } catch { return; }
     if (!okHost(d.url) || !COUCH.test(d.home)) return;
     await save({ ...d, sid: rid(8), at: Date.now() });
-    location.href = d.url;
+    full(); location.href = d.url;
   });
   const ready = async () => {
     const s = await load(); if (!s) return;
@@ -290,6 +292,7 @@ async function onSite() {
   if (!mineTab && Date.now() - s.at > 120000) return;
   try { sessionStorage.setItem('couch.sid', s.sid); } catch {}
   s.start ||= location.pathname;
+  if (EXT) root.dataset.couchExt = '1';
   const beat = () => { s.at = Date.now(); save(s); }; beat();
   let gone = false; const timer = setInterval(() => !gone && document.visibilityState === 'visible' && beat(), 15000);
 
@@ -364,9 +367,9 @@ async function onSite() {
   }
   // Safari lets a page make sound only after one touch. If a video was refused, say so once, plainly.
   let touched = false, wanted = false;
-  addEventListener('pointerup', () => { touched = true; msg.classList.remove('on'); const v = video(); if (watching(v)) { if (v.paused && wanted) v.play().catch(() => {}); try { (root.requestFullscreen || root.webkitRequestFullscreen)?.call(root)?.catch?.(() => {}); } catch {} } wanted = false; push(); }, true);
+  addEventListener('pointerup', () => { touched = true; msg.classList.remove('on'); const v = video(); if (watching(v)) { if (v.paused && wanted) v.play().catch(() => {}); if (!EXT) try { (root.requestFullscreen || root.webkitRequestFullscreen)?.call(root)?.catch?.(() => {}); } catch {} } wanted = false; push(); }, true);
   function settle() { const v = video(); if (watching(v) && v.paused && !touched) start(v); push(); }
-  function start(v) { v.play().then(() => { wanted = false; push(); }, e => { if (e.name === 'NotAllowedError') { wanted = true; say('Tap the iPad once to start. The phone does the rest.', 9000); push(); } }); }
+  function start(v) { v.play().then(() => { wanted = false; push(); }, e => { if (e.name === 'NotAllowedError') { wanted = true; say(EXT ? 'Click once to start. The phone does the rest.' : 'Tap the iPad once to start. The phone does the rest.', 9000); push(); } }); }
 
   for (const ms of [1500, 4000]) setTimeout(() => {
     settle(); // the page we just arrived on may be a show that Safari held back

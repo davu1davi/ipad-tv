@@ -20,7 +20,7 @@ a.go{display:inline-block;margin-top:16px;padding:14px 24px;border-radius:28px;b
 button.go{display:inline-block;margin-top:16px;padding:14px 24px;border:0;border-radius:28px;background:var(--ink);color:#09090b;font:inherit;font-weight:600;font-size:18px}
 button.done{background:#3dd68c}
 #code{user-select:all;-webkit-user-select:all}
-#pc p{font-size:21px;margin-top:28px;color:#c9c9cf}#pc b{color:var(--ink);font-weight:600}#drag{font-size:24px;padding:18px 38px;cursor:grab}
+
 [hidden]{display:none!important}
 textarea{width:100%;height:92px;margin-top:12px;border:0;border-radius:16px;background:#1f1f23;color:#b4b4bc;padding:14px;font:14px ui-monospace,monospace}
 </style>
@@ -31,18 +31,21 @@ textarea{width:100%;height:92px;margin-top:12px;border:0;border-radius:16px;back
   <p>Do this once, on the iPad, in Safari. Nothing to install. You make one bookmark, and tapping it hands Netflix, Disney+, Hulu, Prime Video and others to your phone.</p>
   <div id="done" hidden><b>It works.</b> Now open Couch and pick Netflix. When it opens, tap the Couch bookmark once.<br><a class="go" href="index.html?tv">Open Couch</a></div>
   <section id="pc" hidden>
-    <p>You're on a computer, so this is one move: <b>drag this button up to your bookmarks bar</b>. No bar? Press <b>Ctrl+Shift+B</b>, or <b>Cmd+Shift+B</b> on a Mac.</p>
-    <a class="go" id="drag" href="#">Couch</a>
-    <p>Then click it there once. This page turns green.</p>
+    <ol>
+      <li><div><h2>Download Couch</h2><p>Keep the file as it is. Don't open it.</p><a class="go" href="../helper/couch-chrome.zip" download>Download</a></div></li>
+      <li><div><h2>Open the extensions page</h2><p>Copy this address, paste it into the address bar at the top of a new tab, and press Enter.</p><button class="go" id="copyx">Copy <span id="xurl">chrome://extensions</span></button></div></li>
+      <li><div><h2>Turn on Developer mode</h2><p>It's the switch in the <b id="corner">top right corner</b> of that page.</p></div></li>
+      <li><div><h2>Drag the file in</h2><p>Drag <b>couch-chrome.zip</b> from your downloads onto that page and let go. This page then turns green by itself.</p><p>Nothing happened? Unzip the file, press <b>Load unpacked</b> on that page, and choose the unzipped folder. Keep that folder afterwards.</p></div></li>
+    </ol>
   </section>
-  <ol>
+  <ol id="pad">
     <li><div><h2>Copy this</h2><p>Tap the button. It copies a short piece of text you'll paste in step 3.</p><button class="go" id="copy">Copy the text</button><textarea id="text" readonly hidden></textarea></div></li>
     <li><div><h2>Make a bookmark of this page</h2><p>Tap the <b>Share</b> button (the square with an arrow), then <b>Add to Favorites</b> (or <b>Add Bookmark</b>, and choose Favorites). Name it <b>Couch</b> and save.</p></div></li>
     <li><div><h2>Paste into it</h2><p>Open Safari's <b>bookmarks</b> (the book, or the sidebar button) and go to <b>Favorites</b>. Touch and hold <b>Couch</b>, then tap <b>Edit</b>. Erase the web address, paste the text, and save.</p></div></li>
     <li><div><h2>Try it here</h2><p>With this page open, tap the <b>Couch</b> bookmark. The top of this page turns green.</p></div></li>
     <li><div><h2>Keep it in reach</h2><p>In <b>Settings</b>, <b>Apps</b>, <b>Safari</b>, switch on <b>Show Favorites Bar</b>. Then Couch is always one tap away.</p></div></li>
   </ol>
-  <p>Sign in to each app here the first time. If the phone ever stops working inside Netflix, tap the bookmark again.</p>
+  <p id="foot">Sign in to each app here the first time. If the phone ever stops working inside Netflix, tap the bookmark again.</p>
 </main>
 <script type="module">
 import { $, store } from './js/ui.js';
@@ -51,12 +54,19 @@ let code = store.get('code', ''); if (!/^[A-Z0-9]{6}$/.test(code)) store.set('co
 const home = new URL('index.html?tv', location.href).href, live = new URL('../helper/live.js', location.href).href;
 const text = `javascript:(function(){window.__couch={code:'${code}',home:'${home}'};var s=document.createElement('script');s.src='${live}?'+Date.now();document.documentElement.appendChild(s)})()`;
 $('#text').value = text;
-if (!navigator.maxTouchPoints || matchMedia('(pointer:fine)').matches && !/iPad|iPhone|Android/.test(navigator.userAgent) && navigator.maxTouchPoints !== 5) { $('#pc').hidden = false; $('ol').hidden = true; $('#drag').href = text; $('#drag').onclick = e => e.preventDefault(); $('main > p').textContent = 'Do this once in Chrome, Edge or Safari on this computer. It lets your phone control Netflix, Disney+, Hulu, Prime Video and others here.'; }
+const computer = !/iPad|iPhone|Android/.test(navigator.userAgent) && !(/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+if (computer) {
+  const chromium = /Chrome\//.test(navigator.userAgent), edge = /Edg\//.test(navigator.userAgent), x = edge ? 'edge://extensions' : 'chrome://extensions';
+  $('#pc').hidden = false; $('#pad').hidden = $('#foot').hidden = true; $('#xurl').textContent = x; if (edge) $('#corner').textContent = 'left side';
+  $('h1').textContent = 'Make it automatic';
+  $('main > p').textContent = chromium ? 'Do this once on this computer. After that Netflix, Disney+ and the others open full screen with your phone already in control. Nothing to click.' : 'This works in Chrome or Edge. Open this same page there first.';
+  $('#copyx').onclick = async () => { try { await navigator.clipboard.writeText(x); $('#copyx').textContent = 'Copied'; $('#copyx').classList.add('done'); } catch {} };
+}
 $('#copy').onclick = async () => {
   const b = $('#copy'); try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; b.classList.add('done'); } catch { $('#text').hidden = false; $('#text').select(); b.textContent = 'Hold the text below, then Copy'; }
 };
-const check = () => { const d = document.documentElement.dataset; if (!d.couchMark && !d.couchHelper) return; if (d.couchMark) store.set('mark', window.__couch.code); if (window.__couch && window.__couch.code !== code) return; $('#done').hidden = false; scrollTo({ top: 0, behavior: 'smooth' }); };
-addEventListener('couch-mark', check); check();
+let good; const check = () => { const d = document.documentElement.dataset; if (good || !d.couchMark && !d.couchHelper) return; if (d.couchMark) store.set('mark', window.__couch.code); if (window.__couch && window.__couch.code !== code) return; good = true; if (d.couchFull) { $('#done').innerHTML = '<b>It\'s on.</b> Pick anything on your phone. Netflix opens by itself, and Home brings you back.<br><a class="go" href="index.html?tv">Open Couch</a>'; $('#pc').hidden = true; } $('#done').hidden = false; scrollTo({ top: 0, behavior: 'smooth' }); };
+addEventListener('couch-mark', check); check(); setInterval(check, 700);
 </script>
 </body>
 </html>

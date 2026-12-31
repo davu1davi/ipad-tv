@@ -44,8 +44,8 @@ const host = new GameHost($('#cv'), {
 // ---------- home screen ----------
 let rows = [], at = { r: 0, c: 0 }; const memory = {};
 function shelf() {
-  const seen = recent.map(r => find(r.id) || r).filter(r => r.k !== 'app');
-  const shelves = SHELVES.slice(1).map(r => (r.id === 'music' && spotItems.length ? { ...r, items: [...spotItems, ...r.items.filter(i => !spotItems.some(x => x.id === i.id))] } : r));
+  const seen = recent.map(r => find(r.id) || r).filter(r => r.k !== 'app' && (r.k !== 'sp' || spotItems.length));
+  const shelves = SHELVES.slice(1).map(r => (r.id === 'music' && spotItems.length ? { ...r, items: spotItems } : r));
   return [SHELVES[0], ...(mine.length ? [{ id: 'mine', t: 'My list', items: mine.map(m => find(m.id) || m) }] : []), ...(seen.length ? [{ id: 'recent', t: 'Recent', items: seen }] : []), ...shelves];
 }
 const mark = name => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS(s.namespaceURI, 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'mark'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', LOGOS[name]); p.setAttribute('fill', 'currentColor'); s.append(p); return s; };
@@ -155,13 +155,15 @@ function goHome() {
   link.all({ t: 'pad', pad: null }); drawRows(); push();
 }
 function show(l) { layer = l; $('#home').style.visibility = l === 'home' ? '' : 'hidden'; $('#stage').hidden = l !== 'stage'; veil(); }
-let over = null;
+let over = null, presser = null; // presser: the phone that pressed a button last
 function closeOver() { over = null; $('#launch').hidden = $('#pair').hidden = true; veil(); }
 // Netflix and friends refuse to run inside another page. With the Couch helper installed in Safari
 // (helper/couch.user.js) the TV simply goes there, the phone keeps control, and Home comes back.
 // Without it, iPadOS wants a finger to open another app, so we offer one big button.
 const helper = () => document.documentElement.dataset.couchHelper;
+const full = () => { if (document.documentElement.dataset.couchFull) return dispatchEvent(new Event('couch-full')); const d = document.documentElement; try { (d.requestFullscreen || d.webkitRequestFullscreen)?.call(d)?.catch?.(() => {}); } catch {} };
 function launch(item) {
+  if (item.connect) { const p = people.get(presser)?.here ? presser : [...people.values()].find(x => x.here)?.id; if (p) link.send(p, { t: 'connect' }); return toast('Connect Spotify on your phone', '#1db954'); }
   if (item.go) { goHome(); const r = rows.findIndex(x => x.id === item.go); if (r >= 0) focus(r, 0); return; }
   const el = $('#launch'), url = webURL(item.url); if (!url) return;
   if (layer === 'stage') goHome();
@@ -175,7 +177,7 @@ function launch(item) {
   }
   // Same window, no setup. With the Couch bookmark the phone can take over there; without it, touch works and Safari's back arrow returns.
   const mark = store.get('mark', '') === code && !item.nomark;
-  el.replaceChildren(h('h1', {}, item.t), h('p', {}, ...(mark ? ['When it opens, tap ', h('b', {}, 'Couch'), " in Safari's Favorites. Then your phone is in control."] : ["Opening here. To come back to Couch, tap Safari's back arrow."])));
+  el.replaceChildren(h('h1', {}, item.t), h('p', {}, ...(device() === 'Computer' ? [mark ? 'When it opens, click Couch in your bookmarks bar. ' : 'Opening here. ', 'To make this automatic, tap More on your phone, then Make it automatic.'] : mark ? ['When it opens, tap ', h('b', {}, 'Couch'), " in Safari's Favorites. Then your phone is in control."] : ["Opening here. To come back to Couch, tap Safari's back arrow."])));
   try { sessionStorage.setItem('couch.on', 1); } catch {}
   push(); link.all({ t: '$move' }); setTimeout(() => { if (over === 'launch') location.href = url; }, 2200);
 }
@@ -332,7 +334,7 @@ const link = MIRROR ? mirrorLink() : new TvLink(code, {
 });
 function hear(who, m) {
   const say = text => toast(`${who.name} ${text}`, who.color);
-  wakeUp();
+  wakeUp(); if (people.has(who.id)) presser = who.id;
   switch (m.t) {
     case 'spot': {
       if (!m.on) { if (spot !== who.id) return; spot = null; spotItems = []; if (deck.own) goHome(); } else { if (spot !== who.id) say('connected Spotify'); spot = who.id; if (Array.isArray(m.items)) spotItems = m.items.slice(0, 41).map(valid).filter(i => i?.k === 'sp'); }
@@ -459,7 +461,7 @@ $('#power').onclick = () => {
   $('#second').remove();
   const p = $('#power'); deck.unlock(); host.unlock(); deck.wire(host.ac); awake(); skyFor();
   p.classList.add('go'); setTimeout(() => p.remove(), 520); try { sessionStorage.setItem('couch.on', 1); } catch {}
-  const d = document.documentElement; try { (d.requestFullscreen || d.webkitRequestFullscreen)?.call(d)?.catch?.(() => {}); } catch {}
+  full();
 };
 $('.wave').append(...Array.from({ length: 23 }, (_, i) => h('i', { style: { '--h': (.25 + Math.abs(Math.sin(i * 1.7)) * .75).toFixed(2), 'animation-delay': -(i * .37 % 1.1) + 's' } })));
 drawRows();
