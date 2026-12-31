@@ -168,7 +168,7 @@ export class TvLink extends Link {
     if (m.t === '$hi') {
       const isNew = !p;
       if (!p) this.peers.set(from, p = { id: from });
-      p.last = Date.now(); p.direct = false;
+      p.last = Date.now(); p.direct = false; p.screen = !!m.screen;
       this.relay('p/' + from, { t: '$yo' });
       if (m.s !== p.sess || now() - (p.asked || 0) > 4000) { p.sess = m.s; p.asked = now(); this.offer(p); }
       if (isNew) this.on.join?.(p);
@@ -177,7 +177,7 @@ export class TvLink extends Link {
     }
     if (!p) { this.relay('p/' + from, { t: '$up' }); return; }
     p.last = Date.now();
-    if (m.t === '$ping') { p.direct = direct; this.send(from, { t: '$pong', n: m.n }); return; }
+    if (m.t === '$ping') { p.direct = direct; this.send(from, { t: '$pong', n: m.n, w: Date.now() }); return; }
     if (m.t === '$bye') return this.drop(from);
     if (m.t === '$rtc') return this.offer(p);
     if (m.t === '$sdp') { if (m.n === p.n) p.pc?.setRemoteDescription(m.d).then(() => { p.ready = true; p.ice.splice(0).forEach(c => p.pc.addIceCandidate(c).catch(() => {})); }).catch(() => {}); return; }
@@ -191,6 +191,8 @@ export class TvLink extends Link {
     if (RELAY_ONLY || this.on.relayOnly || !window.RTCPeerConnection) return;
     const n = p.n = rid(6), pc = p.pc = new RTCPeerConnection({ iceServers: ICE });
     p.ice = []; p.ready = false;
+    const film = p.screen && this.on.film?.(); // games and scenes are sent to other screens as live video
+    if (film) for (const t of film.getTracks()) { t.contentHint = 'detail'; const s = pc.addTrack(t, film); try { const q = s.getParameters(); (q.encodings[0] ||= {}).maxBitrate = 5e6; s.setParameters(q).catch(() => {}); } catch {} }
     p.ch = pc.createDataChannel('main');
     p.fast = pc.createDataChannel('fast', { ordered: false, maxRetransmits: 0 });
     const got = m => { if (p.pc === pc) this.receive(p.id, m, true); };
@@ -242,7 +244,8 @@ export class RemoteLink extends Link {
     if (m.t === '$move') { this.pc?.close(); this.direct = false; this.set('moving'); this.pong = Date.now(); return; } // the iPad is changing page
     if (m.t === '$yo') { this.pong = Date.now(); if (!this.direct) this.set('relay'); return; }
     if (m.t === '$pong') {
-      this.pong = Date.now(); this.rtt = Math.round(performance.now() - m.n);
+      this.pong = Date.now(); const trip = performance.now() - m.n; this.rtt = Math.round(trip);
+      if (m.w && trip <= (this.best || Infinity) * 1.15) { this.best = trip; this.offset = m.w + trip / 2 - Date.now(); } else if (this.best) this.best *= 1.02; // quickest answers tell the time best
       this.set(this.direct ? 'direct' : 'relay'); this.on.rtt?.(this.rtt); return;
     }
     if (m.t === '$sdp') return this.answer(m);
@@ -255,6 +258,7 @@ export class RemoteLink extends Link {
     this.pc?.close(); this.n = n; this.ice = []; this.ready = false; this.direct = false;
     const pc = this.pc = new RTCPeerConnection({ iceServers: ICE });
     pc.onicecandidate = e => e.candidate && this.relay('tv', { t: '$ice', n, c: e.candidate.toJSON() });
+    pc.ontrack = e => this.on.film?.(e.streams[0] || new MediaStream([e.track]));
     pc.ondatachannel = ({ channel }) => {
       const main = channel.label === 'main';
       this[main ? 'ch' : 'fast'] = channel;

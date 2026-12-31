@@ -1,6 +1,9 @@
 import { $, h, icon, store, clock, dark, webURL } from './ui.js';
-import { ROWS, SHELVES, find, movies, stations, youtube, fromLink } from './catalog.js';
+import { ROWS, SHELVES, find, movies, youtube, fromLink } from './catalog.js';
 import { LOGOS } from './logos.js';
+import { Deck } from './players.js';
+import { Follower } from './sync.js';
+import { Synth } from '../games/kit.js';
 import { RemoteLink, rid, cleanCode } from './link.js';
 
 let link, state = null, mine = [], me = { color: '#4da3ff' }, stateAt = 0;
@@ -30,7 +33,7 @@ function connect() {
 }
 let lostTimer;
 function status(s) {
-  const [text, color] = { connecting: ['Looking for the TV', '#ffc53d'], relay: ['Connected', '#3dd68c'], direct: ['Connected, direct', '#3dd68c'], moving: ['Switching', '#ffc53d'], lost: ['TV not answering', '#ff5d5d'] }[s];
+  const [text, color] = { connecting: ['Looking for the TV', '#ffc53d'], relay: ['Connected', '#3dd68c'], direct: ['Connected', '#3dd68c'], moving: ['Switching', '#ffc53d'], lost: ['TV not answering', '#ff5d5d'] }[s];
   $('#status').textContent = text; $('#status').style.setProperty('--s', color);
   clearTimeout(lostTimer); if (s === 'connecting') lostTimer = setTimeout(() => note('Is Couch open on the iPad? Check the code too.'), 12000);
   if (s === 'lost') { showPad(null); }
@@ -40,7 +43,37 @@ function hear(m) {
   else if (m.t === 'state') { state = m; stateAt = Date.now(); drawNow(); if (tab === 'more') drawMore(); else moreKey = ''; }
   else if (m.t === 'mine') { mine = m.items; if (tab === 'watch') drawWatch(); }
   else if (m.t === 'pad') showPad(m.pad);
+  else if (m.t === 'sync') earSync(m);
+  else if (m.t === 'beep') { if (ears) synth.beep(...m.a); }
+  else if (m.t === 'noise') { if (ears) synth.hiss(m); }
 }
+
+// ---------- this phone as the speaker ----------
+// The phone plays the same thing as the screens, in step with them, and the screens stay silent.
+let ears = false, follower, deck, wake, trim = store.get('trim', 0), earTip = ''; const synth = new Synth();
+const mineSound = () => state?.sound === id;
+function listen(on) {
+  buzz();
+  if (!on) { ears = false; stopEars(); if (mineSound()) send({ t: 'set', k: 'sound', v: 'tv' }); return drawEar(); }
+  ears = true;
+  deck ||= new Deck({ change() { showSpeaker(); }, ended() { if (['sp', 'radio'].includes(deck.kind)) send({ t: 'spk', over: true }); }, error(text) { if (['sp', 'radio'].includes(follower.s?.item.k)) send({ t: 'spk', over: text }); else follower.failed(); showSpeaker(); }, tap(on) { earTip = on ? 'Tap the little player once for sound' : ''; drawEar(); } }, { mini: true });
+  follower ||= new Follower(deck, () => Date.now() + (link?.offset || 0), { trim: () => trim });
+  deck.unlock(); synth.unlock(); stayAwake();
+  send({ t: 'set', k: 'sound', v: id }); drawEar();
+}
+const stayAwake = async () => { if (ears) try { wake = await navigator.wakeLock?.request('screen'); } catch {} };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { stayAwake(); if (ears) synth.ac?.resume?.(); } });
+function stopEars() { follower?.set({}); synth.calm(); wake?.release?.().catch(() => {}); showSpeaker(); }
+function earSync(m) { if (m.sound !== id) { if (ears) { ears = false; stopEars(); drawEar(); } return; } if (ears) { follower.set(m); showSpeaker(); } }
+function showSpeaker() { $('#speaker').hidden = !deck?.item || deck.kind === 'radio'; }
+setInterval(() => { if (ears && deck?.item && deck.started && ['sp', 'radio'].includes(deck.kind)) send({ t: 'spk', playing: deck.playing, pos: deck.pos, dur: deck.dur }); }, 1500);
+function drawEar() {
+  const b = $('#ear'), here = mineSound(), lost = here && !ears; b.classList.toggle('on', here && ears);
+  const other = state?.sound && state.sound !== 'tv' && !here;
+  b.replaceChildren(icon('sound', 18), lost ? 'Tap for sound' : here ? 'Sound here' : other ? 'Sound elsewhere' : `Sound on ${state?.tvName || 'TV'}`);
+  $('#volume').hidden = !!state?.sound && state.sound !== 'tv'; drawTyping();
+}
+$('#ear').onclick = () => { const go = !(mineSound() && ears); listen(go); note(go ? 'Sound comes out of this phone. Use its volume buttons.' : 'Sound is back on the TV'); };
 
 // ---------- tabs ----------
 let tab = 'remote';
@@ -80,7 +113,8 @@ function drawNow() {
   playKey.replaceChildren(icon(n?.playing ? 'pause' : 'play', 27));
   if (state && Date.now() - volHeld > 900) paintVol(state.vol ?? 100);
   $('#app').style.setProperty('--now', n?.c || '#2b2d5a');
-  drawTyping();
+  if (ears && state?.layer === 'ext') stopEars();
+  drawEar();
   bar.hidden = !n; if (!n) { closeSheet(); return; }
   bar.style.setProperty('--c', n.c);
   bar.replaceChildren(h('b', {}, state.tap ? 'Tap the iPad once for sound' : n.t), state.queue.length ? h('small', {}, `${state.queue.length} up next`) : '', icon(n.playing ? 'pause' : 'play', 20));
@@ -90,7 +124,7 @@ function drawNow() {
 let typing = '';
 function drawTyping() {
   const t = state?.typing, i = $('#typed'), box = $('#typebox'), tip = $('#tip');
-  box.hidden = !t; $('#reacts').hidden = !!t; tip.textContent = state?.secret ? 'Sign in on the iPad itself. You only do it once.' : VOLNOTE[state?.volNote] || ''; tip.hidden = !tip.textContent;
+  box.hidden = !t; $('#reacts').hidden = !!t; tip.textContent = state?.secret ? 'Sign in on the iPad itself. You only do it once.' : earTip || (state?.layer === 'ext' && mineSound() ? `${state.now?.s || 'This app'} keeps its sound on the iPad. Couch can't move it.` : mineSound() ? '' : VOLNOTE[state?.volNote]) || ''; tip.hidden = !tip.textContent;
   if (t && typing !== t.ph) { typing = t.ph; i.value = t.v || ''; i.placeholder = t.ph; go('remote'); } else if (!t) { typing = ''; if (document.activeElement === i) i.blur(); }
 }
 $('#typed').oninput = () => send({ t: 'type', v: $('#typed').value });
@@ -150,7 +184,7 @@ function line(i) {
   return h('div.line', {}, h('button', { onclick: () => play(i) }, i.art && webURL(i.art) ? h('img.thumb', { src: i.art, alt: '', loading: 'lazy' }) : h('i.thumb', { style: { '--c': i.c } }), h('span', {}, h('b', {}, i.t), h('small', {}, i.s || ''))), canQueue(i) && h('button', { 'aria-label': `Add ${i.t} to up next`, onclick: () => queue(i) }, icon('plus', 21)), heart);
 }
 function hints() {
-  $('#results').replaceChildren(h('h3', {}, 'Search everything'), h('p', {}, 'Apps, channels, playlists, games and thousands of radio stations.'), h('h3', {}, 'Or paste a link'), h('p', {}, 'YouTube, Spotify, Twitch, Vimeo, Internet Archive, or any video, music or .m3u8 link. In YouTube, tap Share, then Copy link.'));
+  $('#results').replaceChildren(h('h3', {}, 'Search everything'), h('p', {}, 'Apps, channels, playlists, films and games.'), h('h3', {}, 'Or paste a link'), h('p', {}, 'YouTube, Spotify, Twitch, Vimeo, Internet Archive, or any video, music or .m3u8 link. In YouTube, tap Share, then Copy link.'));
 }
 let run = 0;
 $('#find').onsubmit = e => { e.preventDefault(); $('#q').blur(); search($('#q').value.trim()); };
@@ -162,20 +196,23 @@ async function search(q) {
   const low = q.toLowerCase(), found = [...new Map([...mine, ...ROWS.flatMap(r => r.items)].filter(i => (i.t + ' ' + (i.s || '')).toLowerCase().includes(low)).map(i => [i.id, i])).values()];
   const section = (t, job) => { const s = h('div', {}, h('h3', {}, t), h('p', {}, 'Searching')); job.then(l => me === run && (l.length ? s.replaceChildren(h('h3', {}, t), ...l.map(line)) : s.remove())).catch(err => s.replaceChildren(h('h3', {}, t), h('p', {}, err.message === 'Failed to fetch' || err.name === 'TypeError' ? 'Not answering right now.' : err.message))); return s; };
   const yt = state?.key ? section('YouTube', youtube(q, state.key)) : h('div', {}, h('h3', {}, 'YouTube'), h('a.soft', { href: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q), target: '_blank', rel: 'noopener' }, `Search YouTube for “${q}”`), h('p', {}, 'Then Share, Copy link, and paste it here. To see YouTube results in this list, add a free key under More.'));
-  box.replaceChildren(...[found.length && h('div', {}, h('h3', {}, 'On the TV'), ...found.slice(0, 12).map(line)), yt, section('Classic films', movies(q)), section('Radio stations', stations(q))].filter(Boolean));
+  box.replaceChildren(...[found.length && h('div', {}, h('h3', {}, 'On the TV'), ...found.slice(0, 12).map(line)), yt, section('Classic films', movies(q))].filter(Boolean));
 }
 
 // ---------- more ----------
 let moreKey = '';
 const set = (k, v) => { buzz(); send({ t: 'set', k, v }); };
 function drawMore() {
-  const s = state || {}, sig = JSON.stringify([s.helper, s.layer, s.saver, s.city, !!s.key, s.sleep, s.people]);
+  const s = state || {}, sig = JSON.stringify([s.sound, s.screens, trim, ears, s.helper, s.layer, s.saver, s.city, !!s.key, s.sleep, s.people]);
   if (sig === moreKey || $('#tab-more').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; moreKey = sig;
   const seg = (opts, val, fn) => h('div.seg', {}, opts.map(([t, v]) => h('button' + (v === val ? '.on' : ''), { onclick: () => fn(v) }, t)));
   const field = (ph, val, k, done) => { const i = h('input', { placeholder: ph, value: val || '', autocomplete: 'off', 'aria-label': ph }); return h('form.with', { onsubmit: e => { e.preventDefault(); i.blur(); done ? done(i) : (set(k, i.value.trim()), note('Saved')); } }, i, h('button.soft', {}, 'Save')); };
   const pick = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { if (pick.files[0]) sendPhoto(pick.files[0]); pick.value = ''; } });
-  $('#tab-more').replaceChildren(
+  $('#tab-more').replaceChildren(...[
     h('div.duo', {}, h('button.soft', { onclick: () => pick.click() }, icon('photo', 22), 'Send a photo'), h('button.soft', { onclick: () => cmd('pair') }, icon('plus', 20), 'Add a phone')), pick,
+    h('h3', {}, 'Where the sound comes out'), seg([[s.tvName || 'TV', 'tv'], ['This phone', id], ...(s.screens || []).map(x => [x.name, x.id])], s.sound || 'tv', v => { if (v === id) listen(true); else { ears = false; stopEars(); set('sound', v); } }), h('p', {}, 'Netflix, Disney+ and other copy-protected apps always play on the iPad itself.'),
+    s.sound === id && [h('p', {}, 'Voices not matching the lips? Nudge the sound.'), h('div.trim', {}, h('button.soft', { onclick: () => nudgeSound(.05) }, 'Earlier'), h('b', {}, trim ? `${trim > 0 ? '+' : '−'}${Math.abs(trim).toFixed(2)} s` : 'In step'), h('button.soft', { onclick: () => nudgeSound(-.05) }, 'Later'))],
+    h('h3', {}, 'Second screen'), h('p', {}, (s.screens || []).length ? `Mirroring now: ${s.screens.map(x => x.name).join(', ')}` : 'Open this link on a computer or another iPad and it shows the same thing.'), h('button.soft', { onclick: shareScreen }, 'Send the link'),
     h('h3', {}, 'App control'), h('p', {}, s.helper ? 'On. This phone can drive Netflix and the other apps, and Home brings you back.' : 'Off. A one-time setup on the iPad lets this phone drive Netflix and the other apps.'), !s.helper && h('button.soft', { onclick: () => { cmd('setup'); note('Look at the iPad'); } }, 'Set it up on the iPad'),
     h('h3', {}, 'Data saver'), seg([['On', true], ['Off', false]], s.saver, v => set('saver', v)), h('p', {}, 'On keeps video around 480p, which suits a hotspot. It applies to the next thing you play.'),
     h('h3', {}, 'Sleep timer'), seg([['Off', 0], ['15', 15], ['30', 30], ['60', 60], ['90', 90]], s.sleep ? -1 : 0, v => cmd('sleep', v)), s.sleep ? h('p', {}, `The TV sleeps at ${new Date(s.sleep).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`) : '',
@@ -183,7 +220,13 @@ function drawMore() {
     h('h3', {}, 'Add a channel list'), field('Link to an .m3u playlist', '', '', i => { const x = webURL(i.value.trim()); if (!x) return note('That is not a link'); send({ t: 'm3u', url: x }); i.value = ''; note('Adding those channels'); }),
     h('h3', {}, 'YouTube search key'), field(s.key ? 'A key is saved' : 'YouTube Data API key', '', 'ytKey'), h('p', {}, 'Optional and free from Google Cloud. It turns on YouTube results inside Search.'),
     h('h3', {}, 'Phones connected'), h('p', {}, (s.people || []).map(p => p.name).join(', ') || 'None yet'),
-    h('button.soft', { onclick: () => { link?.close(); link = null; $('#app').hidden = true; $('#join').hidden = false; $('#join h1').textContent = 'Connect to your TV'; } }, 'Change name or TV'));
+    h('button.soft', { onclick: () => { link?.close(); link = null; $('#app').hidden = true; $('#join').hidden = false; $('#join h1').textContent = 'Connect to your TV'; } }, 'Change name or TV')].flat().filter(Boolean));
+}
+function nudgeSound(d) { buzz(); trim = Math.round(Math.max(-1.5, Math.min(1.5, trim + d)) * 100) / 100; store.set('trim', trim); drawMore(); }
+async function shareScreen() {
+  const u = new URL('index.html', location.href); u.search = '?screen=' + code; u.hash = '';
+  try { if (navigator.share) return await navigator.share({ title: 'Couch, second screen', url: u.href }); } catch (e) { if (e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(u.href); note('Link copied'); } catch { note('Open Couch there and type ' + code); }
 }
 async function sendPhoto(file) {
   note('Sending');

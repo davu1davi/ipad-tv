@@ -108,3 +108,5 @@ export function painter() {
   };
 }
 export const moving = () => { if (!sky) return false; const k = KIND(sky.code); return ['rain', 'storm', 'snow'].includes(k) || (!light(Date.now()).day && (k === 'clear' || k === 'partly')); };
+
+export const adopt = s => { sky = s; };

@@ -1,15 +1,19 @@
 import { $, h, icon, store, clock, dark, webURL, PLAYER_COLORS } from './ui.js';
 import { SHELVES, find, parseM3U } from './catalog.js';
 import { LOGOS } from './logos.js';
-import { TvLink, rid, cleanCode } from './link.js';
+import { TvLink, RemoteLink, rid, cleanCode } from './link.js';
+import { Follower, device } from './sync.js';
 import { Deck } from './players.js';
 import { GameHost } from '../games/kit.js';
-import { follow, refresh, sky, WORDS, painter, moving } from './sky.js';
+import { follow, refresh, sky, WORDS, painter, moving, adopt } from './sky.js';
 import QR from '../vendor/qr.mjs';
 
 // ---------- things the TV remembers ----------
 let code = cleanCode(store.get('code', ''));
 if (code.length !== 6) store.set('code', code = rid(6));
+// A second screen: shows whatever the main one shows. It joins with the main screen's code and remembers it.
+const asked = cleanCode(new URLSearchParams(location.search).get('screen')); if (asked.length === 6 && asked !== code) store.set('mirror', asked);
+const MIRROR = cleanCode(store.get('mirror', '')).length === 6; if (MIRROR) code = cleanCode(store.get('mirror'));
 const settings = { saver: true, city: '', ytKey: '', ...store.get('settings', {}) };
 const mine = store.get('mine', []);
 let recent = store.get('recent', []);
@@ -20,10 +24,12 @@ const remoteURL = () => { const u = new URL('remote.html', location.href); u.sea
 // ---------- deck and games ----------
 let layer = 'home', now = null; // now: what is on the stage
 let sleepAt = 0, sleepTimer;
+let follower, mirrorNow = ''; // only used by a second screen
 const deck = new Deck({
   change: () => { paintDeck(); pushSoon(); },
-  ended: () => next(true),
-  error: text => { toast(text, '#ff5d5d'); next(true); },
+  ended: () => !MIRROR && next(true),
+  reload: it => { if (it.k === 'radio') $('#radio').hidden = false; },
+  error: text => { if (MIRROR) return follower.failed(); toast(text, '#ff5d5d'); next(true); },
   tap: on => { $('#tapnote').hidden = !on; $('#tapnote').textContent = deck.kind === 'sp' ? 'Tap play on the iPad once' : 'Tap the picture once for sound'; if (on) $('#tune').classList.add('off'); },
 });
 deck.saver = settings.saver;
@@ -66,7 +72,7 @@ function focus(r, c, jump) {
   const behavior = jump ? 'instant' : 'smooth';
   box.scrollTo({ top: row.offsetTop - 2, behavior });
   track.scrollTo({ left: el.offsetLeft - track.children[0].offsetLeft - el.offsetWidth * 1.1, behavior });
-  hero();
+  hero(); tellScreens();
 }
 let heroTimer;
 const anyone = () => [...people.values()].some(p => p.here);
@@ -119,31 +125,36 @@ function valid(it) { // items can come from a phone: only accept what we underst
 }
 function open(item) {
   if (!item) return;
+  if (MIRROR) return link.send({ t: 'play', item: slim(item) });
   closeOver();
   if (item.k === 'app') return launch(item);
-  now = item; show('stage'); host.stop();
+  stageFor(item);
+  if (item.k !== 'game' && item.k !== 'scene') { remember(item); deck.load(item); if (item.k === 'radio') $('#radio').hidden = false; osd(6000); }
+  push();
+}
+const slim = i => (find(i.id) ? { id: i.id } : i);
+function stageFor(item) {
+  now = item; show('stage'); host.stop(); $('#mir').hidden = true;
   $('#stage').dataset.k = item.k;
   if (item.k === 'game' || item.k === 'scene') {
     deck.stop(); $('#tune').classList.add('off'); $('#osd').classList.remove('on');
+    if (MIRROR) { $('#mir').hidden = false; $('#mir').play().catch(() => {}); return; }
     $('#cv').hidden = false;
     host.start(item).catch(e => { console.error(e); toast('Could not load that. Check the connection.', '#ff5d5d'); goHome(); });
   } else {
-    remember(item);
     $('#tune h1').textContent = item.t; $('#tune').style.setProperty('--c', item.c); $('#tune').classList.remove('off');
     if (item.k === 'radio') { $('#radio h1').textContent = item.t; $('#radio p').textContent = item.s || ''; $('#radio').style.setProperty('--c', item.c); }
-    deck.load(item);
-    if (item.k === 'radio') $('#radio').hidden = false;
-    osd(6000);
   }
-  push();
 }
 function remember(item) { recent = [item, ...recent.filter(x => x.id !== item.id)].slice(0, 12); store.set('recent', recent); }
 function next(ended) {
+  if (MIRROR) return;
   if (!ended && deck.skip()) return;
   const n = queue.shift();
   if (n) open(n); else goHome();
 }
 function goHome() {
+  if (MIRROR) return link.send({ t: 'key', k: 'home' });
   host.stop(); deck.stop(); now = null; closeOver(); show('home');
   link.all({ t: 'pad', pad: null }); drawRows(); push();
 }
@@ -155,10 +166,10 @@ function closeOver() { over = null; $('#launch').hidden = $('#pair').hidden = tr
 // Without it, iPadOS wants a finger to open another app, so we offer one big button.
 const helper = () => document.documentElement.dataset.couchHelper;
 function launch(item) {
-  if (item.go && !helper()) { goHome(); const r = rows.findIndex(x => x.id === item.go); if (r >= 0) focus(r, 0); return; }
+  if (item.go) { goHome(); const r = rows.findIndex(x => x.id === item.go); if (r >= 0) focus(r, 0); return; }
   const el = $('#launch'), url = webURL(item.url); if (!url) return;
   if (layer === 'stage') goHome();
-  over = 'launch'; el.hidden = false; el.style.setProperty('--c', item.c);
+  over = 'launch'; el.dataset.t = item.t; el.hidden = false; el.style.setProperty('--c', item.c);
   if (helper()) {
     el.replaceChildren(h('h1', {}, item.t), h('p', {}, 'Opening. Your phone stays in control.'));
     push(); link.all({ t: '$move' });
@@ -172,10 +183,11 @@ function launch(item) {
 }
 function showPair() {
   over = 'pair';
-  $('#pair').replaceChildren(qr(), h('div', {}, h('h1', {}, 'Add another phone'), h('p', {}, 'Scan with the camera, or open ', h('b', {}, remoteURL().replace(/^https?:\/\//, '')), ' and type'), h('p.code', {}, code)));
+  if (!MIRROR) setTimeout(tellScreens);
+  $('#pair').replaceChildren(qr(), h('div', {}, h('h1', {}, 'Add another phone'), h('p', {}, 'Scan with the camera, or open ', h('b', {}, remoteURL().replace(/^https?:\/\//, '')), ' and type'), h('p.code', {}, code), h('p', {}, 'For a second screen, open Couch on it and type the same code there.')));
   $('#pair').hidden = false; push();
 }
-$('#pair').onclick = () => { closeOver(); push(); };
+$('#pair').onclick = () => { if (MIRROR) return link.send({ t: 'key', k: 'back' }); closeOver(); push(); };
 
 // ---------- playing: picture on top ----------
 let osdTimer;
@@ -193,11 +205,13 @@ function paintDeck() {
 setInterval(() => { deck.heard(); if ($('#osd').classList.contains('on')) paintDeck(); }, 500);
 
 function toast(text, color = '#9a9aa3', key) {
+  if (!MIRROR) toScreens({ t: 'toast', text, color, key });
   const box = $('#toasts'), el = h('div.toast', { style: { '--c': color }, 'data-key': key }, text);
   if (key) { const old = box.querySelector(`[data-key=${key}]`); if (old) { el.style.animation = 'none'; old.remove(); } } box.append(el); while (box.children.length > 3) box.firstChild.remove();
   setTimeout(() => el.remove(), 3600);
 }
 function float(e) {
+  if (!MIRROR) toScreens({ t: 'react', e });
   const box = $('#floaters'); if (box.children.length > 40) return;
   const el = h('span', { style: { left: 8 + Math.random() * 80 + '%', '--x': (Math.random() - .5) * 160 + 'px', '--a': (Math.random() - .5) * 60 + 'deg' }, onanimationend: () => el.remove() }, e);
   box.append(el);
@@ -209,36 +223,119 @@ function state() {
   return {
     t: 'state', layer: over || layer, sleep: sleepAt, saver: settings.saver, city: settings.city, key: settings.ytKey,
     now: now && { id: now.id, k: now.k, t: d ? deck.title : now.t, s: now.s, c: now.c, playing: d ? deck.playing : true, pos: d ? deck.pos : 0, dur: d ? deck.dur : 0 },
-    helper: !!helper(), item: over === 'launch' ? $('#launch h1')?.textContent : undefined,
+    sound, tvName: device(), screens: [...screens.values()].map(({ id, name }) => ({ id, name })), helper: !!helper(), item: over === 'launch' ? $('#launch h1')?.textContent : undefined,
     muted: deck.muted, vol: deck.vol, volNote: deck.volNote || undefined, tap: deck.tapping || undefined,
     queue: queue.map(q => ({ id: q.id, t: q.t, c: q.c })), people: [...people.values()].filter(p => p.here).map(({ id, name, color }) => ({ id, name, color })),
   };
 }
 let pushTimer;
-const push = () => { clearTimeout(pushTimer); pushTimer = null; link.all(state()); };
+const push = () => { if (MIRROR) return; clearTimeout(pushTimer); pushTimer = null; link.all(state()); tellScreens(); tellPlayers(); };
 const pushSoon = () => { pushTimer ||= setTimeout(push, 250); };
 setInterval(() => { if (deck.item && deck.playing && anyone()) push(); }, 10000);
+
+// ---------- other screens, and sound on another device ----------
+// sound is 'tv', or the id of the phone or screen whose speaker is in charge.
+const screens = new Map(); let sound = 'tv', flowing = false, lastPos = 0, stuck = 0, sentLists = '';
+const toScreens = m => { for (const id of screens.keys()) link.send(id, m); };
+const players = () => [...new Set([...screens.keys(), ...(sound === 'tv' ? [] : [sound])])];
+function tellScreens() {
+  if (MIRROR || !screens.size) return;
+  const lists = JSON.stringify([mine, recent]); if (lists !== sentLists) { sentLists = lists; toScreens({ t: 'lists', mine, recent }); }
+  toScreens({ t: 'scr', layer, over, row: rows[at.r]?.id, c: at.c, now, item: over === 'launch' ? $('#launch').dataset.t : undefined, sky, saver: settings.saver, sound: soundName(), people: [...people.values()].filter(p => p.here).map(({ id, name, color }) => ({ id, name, color })) });
+}
+const syncMsg = () => (!deck.item ? { t: 'sync', sound } : { t: 'sync', sound, item: now, v: now?.k === 'yt' ? deck.videoId : undefined, playing: deck.away ? deck.playing : flowing && deck.playing, pos: deck.pos, dur: deck.dur, date: deck.date, at: Date.now(), jumps: deck.jumps, jumpTo: deck.jumpTo, muted: deck.muted });
+const tellPlayers = () => { if (MIRROR) return; const to = players(); if (!to.length) return; const m = syncMsg(); for (const id of to) link.send(id, m); };
+setInterval(() => { // an advert or a stall here should hold the others too
+  if (MIRROR || !deck.item) return; const p = deck.pos, moved = Math.abs(p - lastPos) > .02; lastPos = p; stuck = moved ? 0 : stuck + 1;
+  const f = deck.started && (stuck < 3 || deck.kind === 'tw'); if (f !== flowing) { flowing = f; tellPlayers(); }
+}, 300);
+setInterval(tellPlayers, 1500);
+function setSound(to) {
+  sound = to === 'tv' || people.has(to) || screens.has(to) ? to : 'tv';
+  const away = sound !== 'tv'; host.away = away ? m => link.send(sound, m) : null; deck.hush(away);
+  try { sessionStorage.setItem('couch.sound', sound); } catch {}
+  $('#ears').textContent = soundName(); push();
+}
+const soundName = () => (sound === 'tv' ? '' : screens.has(sound) ? `Sound on ${screens.get(sound).name}` : people.has(sound) ? `Sound on ${people.get(sound).name}'s phone` : '');
 const sendMine = id => { const m = { t: 'mine', items: mine }; id ? link.send(id, m) : link.all(m); };
 
 // ---------- listening to the remotes ----------
+// This page is the second screen: it takes orders from the main one and plays the same thing, in step.
+function mirrorLink() {
+  const id = store.get('screenId') || rid(10); store.set('screenId', id);
+  const l = new RemoteLink(code, id, { name: device(), screen: true }, {
+    state: s => mirrorNote(s), rtt: () => {},
+    film: s => { const v = $('#mir'); v.srcObject = s; v.play().catch(() => {}); },
+    message(m) {
+      if (m.t === 'sync') { deck.hush(m.sound !== id); follower.set(m); }
+      else if (m.t === 'scr') mirrorScreen(m);
+      else if (m.t === 'lists') { mine.splice(0, mine.length, ...m.mine); recent = m.recent; drawRows(); }
+      else if (m.t === 'toast') toast(m.text, m.color, m.key);
+      else if (m.t === 'react') float(m.e);
+      else if (m.t === 'beep') host.beep(...m.a);
+      else if (m.t === 'noise') host.hiss(m);
+    },
+  });
+  l.all = () => {}; deck.silent = true;
+  follower = new Follower(deck, () => Date.now() + (l.offset || 0), { load: () => { if (now?.k === 'radio') setTimeout(() => ($('#radio').hidden = false)); osd(6000); } });
+  setInterval(() => { if (deck.item && !deck.silent && deck.started && ['sp', 'radio'].includes(deck.kind)) l.send({ t: 'spk', playing: deck.playing, pos: deck.pos, dur: deck.dur }); }, 1500);
+  return l;
+}
+function mirrorScreen(m) {
+  $('#mirror').hidden = true; adopt(m.sky); if (m.sky) $('#weather').textContent = [m.sky.place, `${m.sky.temp}° ${WORDS(m.sky.code, m.sky.day).toLowerCase()}`].filter(Boolean).join(', ');
+  deck.saver = m.saver; $('#ears').textContent = m.sound;
+  const crowd = JSON.stringify(m.people); if (crowd !== drawWho.last) { drawWho.last = crowd; people.clear(); for (const p of m.people) people.set(p.id, { ...p, here: true }); drawWho(); }
+  if (m.over === 'pair') { if (over !== 'pair') showPair(); }
+  else if (m.over === 'launch') {
+    over = 'launch'; const el = $('#launch'), it = find('app:' + m.item) || {}; el.hidden = false; el.style.setProperty('--c', it.c || '#33333a');
+    el.replaceChildren(h('h1', {}, m.item || 'Another app'), h('p', {}, 'This one can only show on the main screen. Copy protection stops it from being mirrored.'));
+  } else if (over) closeOver();
+  const id = m.layer === 'stage' ? m.now?.id : '';
+  if (id) { if (id !== mirrorNow) { mirrorNow = id; stageFor(m.now); } }
+  else { if (mirrorNow || layer !== 'home') { mirrorNow = ''; now = null; follower.set({}); $('#mir').hidden = true; show('home'); }
+    const r = rows.findIndex(x => x.id === m.row); if (r >= 0 && (r !== at.r || m.c !== at.c)) focus(r, m.c); }
+}
+let noteTimer;
+function mirrorNote(s) {
+  clearTimeout(noteTimer);
+  if (s === 'relay' || s === 'direct') { $('#mirror').hidden = true; return; }
+  noteTimer = setTimeout(() => {
+    $('#mirror').replaceChildren(h('h1', {}, 'Looking for the main screen'), h('p', {}, `Open Couch there. Its code should be ${code}.`), h('button', { onclick: () => { store.set('mirror', ''); location.href = location.pathname; } }, 'Use this as the main screen'));
+    $('#mirror').hidden = false;
+  }, s === 'connecting' ? 0 : 6000);
+}
+function startMirror() {
+  $('#power').remove(); $('#second').remove(); awake(); mirrorNote('connecting');
+  addEventListener('pointerdown', () => { if (!deck.item) deck.unlock(); host.unlock(); awake(); const d = document.documentElement; try { (d.requestFullscreen || d.webkitRequestFullscreen)?.call(d)?.catch?.(() => {}); } catch {} }, { once: true });
+}
+
 let photos = []; const incoming = new Map();
-const link = new TvLink(code, {
+const film = () => { const cv = $('#cv'); try { return (film.s ||= cv.captureStream?.(30)); } catch { return null; } };
+const link = MIRROR ? mirrorLink() : new TvLink(code, {
+  film,
   hello(p, m) {
+    if (m.screen) {
+      const isNew = !screens.has(p.id); screens.set(p.id, { id: p.id, name: String(m.name || 'Screen').slice(0, 14) });
+      if (isNew) toast(`${m.name || 'Screen'} is mirroring`, '#4da3ff'); if (over === 'pair') closeOver();
+      sentLists = ''; return push();
+    }
     let who = people.get(p.id);
     const name = String(m.name || 'Phone').slice(0, 14), back = !!who;
     if (!who) { const used = new Set([...people.values()].map(x => x.color)); people.set(p.id, who = { id: p.id, color: PLAYER_COLORS.find(c => !used.has(c)) || PLAYER_COLORS[people.size % 8] }); }
     const wasHere = who.here; who.name = name; who.here = true;
     if (!wasHere) { drawWho(); if (!back) toast(`${name} joined`, who.color); host.join(who); if (over === 'pair') closeOver(); }
     link.send(p.id, { t: 'you', color: who.color, name });
+    if (p.id === sound) $('#ears').textContent = soundName();
     link.send(p.id, state()); sendMine(p.id); host.resend(p.id); pushSoon();
   },
-  leave(p) { const who = people.get(p.id); if (who) { who.here = false; drawWho(); host.left(who); pushSoon(); } },
-  message(p, m) { const who = people.get(p.id); if (who) try { hear(who, m); } catch (e) { console.error(e); } },
+  leave(p) { if (screens.delete(p.id)) return pushSoon(); const who = people.get(p.id); if (who) { who.here = false; drawWho(); host.left(who); pushSoon(); } },
+  message(p, m) { const who = people.get(p.id) || (screens.has(p.id) && ['key', 'play', 'spk'].includes(m.t) && { ...screens.get(p.id), color: '#4da3ff' }); if (who) try { hear(who, m); } catch (e) { console.error(e); } },
 });
 function hear(who, m) {
   const say = text => toast(`${who.name} ${text}`, who.color);
   wakeUp();
   switch (m.t) {
+    case 'spk': if (who.id !== sound) return; if (m.over) { toast(m.over === true ? 'Finished' : m.over, '#ff5d5d'); return next(true); } return deck.report(m);
     case 'key': return key(m.k, who);
     case 'g': return host.input(who, m);
     case 'react': return float(String(m.e).slice(0, 8));
@@ -270,6 +367,7 @@ function command({ c, v, to: m2 }, say) {
 }
 const wakeUp = () => document.body.classList.remove('asleep');
 function set(k, v, say) {
+  if (k === 'sound') { setSound(String(v)); return toast(soundName() || `Sound on the ${device()}`, '#f4f4f5'); }
   if (k === 'saver') { settings.saver = deck.saver = !!v; if (deck.item) deck.fitYT(); say(v ? 'turned data saver on' : 'turned data saver off'); }
   else if (k === 'city') { settings.city = String(v).slice(0, 60); skyFor(); }
   else if (k === 'ytKey') { settings.ytKey = String(v).trim().slice(0, 80); }
@@ -298,6 +396,7 @@ function photo(m, say) {
 
 // ---------- the arrow pad ----------
 function key(k, who) {
+  if (MIRROR) return link.send({ t: 'key', k });
   if (k === 'home') return goHome();
   if (over) { if (k === 'back' || k === 'ok') { closeOver(); push(); } return; }
   if (layer === 'home') {
@@ -331,8 +430,8 @@ const skyFor = () => follow(settings.city, (what, v) => {
   else if (what === 'missing') toast(`Couldn't find ${v}`, '#ff5d5d');
 });
 if (sky) $('#weather').textContent = `${sky.place}, ${sky.temp}°`;
-setInterval(() => refresh(), 12e4);
-const paint = painter(); let veilOn = false, veilAt = 0;
+if (!MIRROR) setInterval(() => refresh(), 12e4);
+const paint = painter();  let veilOn = false, veilAt = 0;
 function veil() { // drawn small and at 30 frames a second, and only while the home screen is showing
   const cv = $('#sky'), go = layer === 'home' && !over && moving() && !matchMedia('(prefers-reduced-motion:reduce)').matches; cv.classList.toggle('on', go);
   if (!go || veilOn) return; veilOn = true;
@@ -345,7 +444,12 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 addEventListener('resize', () => { deck.fitYT(); host.resize(); });
 
 // ---------- start ----------
+$('#second').onsubmit = e => {
+  e.preventDefault(); const c = cleanCode($('#scode').value); if (c.length !== 6 || c === code) return ($('#scode').value = '');
+  store.set('mirror', c); location.reload();
+};
 $('#power').onclick = () => {
+  $('#second').remove();
   const p = $('#power'); deck.unlock(); host.unlock(); deck.wire(host.ac); awake(); skyFor();
   p.classList.add('go'); setTimeout(() => p.remove(), 520); try { sessionStorage.setItem('couch.on', 1); } catch {}
   const d = document.documentElement; try { (d.requestFullscreen || d.webkitRequestFullscreen)?.call(d)?.catch?.(() => {}); } catch {}
@@ -354,7 +458,8 @@ $('.wave').append(...Array.from({ length: 23 }, (_, i) => h('i', { style: { '--h
 drawRows();
 // Coming back from Netflix: no start screen, straight to the shelves. The next touch, if any, switches sound on.
 let back; try { back = sessionStorage.getItem('couch.on'); } catch {}
-if (back) { $('#power').remove(); awake(); skyFor(); addEventListener('pointerdown', () => { if (!deck.item) deck.unlock(); host.unlock(); deck.wire(host.ac); awake(); }, { once: true }); }
+if (MIRROR) startMirror();
+else if (back) { $('#second').remove(); $('#power').remove(); try { const s = sessionStorage.getItem('couch.sound'); if (s && s !== 'tv') { people.has(s) || people.set(s, { id: s, name: 'the', color: PLAYER_COLORS[0] }); setSound(s); } } catch {} awake(); skyFor(); addEventListener('pointerdown', () => { if (!deck.item) deck.unlock(); host.unlock(); deck.wire(host.ac); awake(); }, { once: true }); }
 addEventListener('couch-pending', () => { let it; try { it = valid(JSON.parse(document.documentElement.dataset.couchPending)); } catch {} if (it) open(it); });
 document.documentElement.dataset.couchReady = 1; dispatchEvent(new Event('couch-ready'));
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

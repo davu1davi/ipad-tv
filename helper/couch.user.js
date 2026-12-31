@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Couch
 // @description  Lets the Couch phone remote control Netflix and other streaming sites in Safari on this iPad.
-// @version      1.0.0
+// @version      1.1.0
 // @match        https://raw.githack.com/davu1davi/ipad-tv/*
 // @match        https://davu1davi.github.io/ipad-tv/*
 // @match        https://*.netflix.com/*
@@ -200,7 +200,7 @@ class TvLink extends Link {
     if (m.t === '$hi') {
       const isNew = !p;
       if (!p) this.peers.set(from, p = { id: from });
-      p.last = Date.now(); p.direct = false;
+      p.last = Date.now(); p.direct = false; p.screen = !!m.screen;
       this.relay('p/' + from, { t: '$yo' });
       if (m.s !== p.sess || now() - (p.asked || 0) > 4000) { p.sess = m.s; p.asked = now(); this.offer(p); }
       if (isNew) this.on.join?.(p);
@@ -209,7 +209,7 @@ class TvLink extends Link {
     }
     if (!p) { this.relay('p/' + from, { t: '$up' }); return; }
     p.last = Date.now();
-    if (m.t === '$ping') { p.direct = direct; this.send(from, { t: '$pong', n: m.n }); return; }
+    if (m.t === '$ping') { p.direct = direct; this.send(from, { t: '$pong', n: m.n, w: Date.now() }); return; }
     if (m.t === '$bye') return this.drop(from);
     if (m.t === '$rtc') return this.offer(p);
     if (m.t === '$sdp') { if (m.n === p.n) p.pc?.setRemoteDescription(m.d).then(() => { p.ready = true; p.ice.splice(0).forEach(c => p.pc.addIceCandidate(c).catch(() => {})); }).catch(() => {}); return; }
@@ -223,6 +223,8 @@ class TvLink extends Link {
     if (RELAY_ONLY || this.on.relayOnly || !window.RTCPeerConnection) return;
     const n = p.n = rid(6), pc = p.pc = new RTCPeerConnection({ iceServers: ICE });
     p.ice = []; p.ready = false;
+    const film = p.screen && this.on.film?.(); // games and scenes are sent to other screens as live video
+    if (film) for (const t of film.getTracks()) { t.contentHint = 'detail'; const s = pc.addTrack(t, film); try { const q = s.getParameters(); (q.encodings[0] ||= {}).maxBitrate = 5e6; s.setParameters(q).catch(() => {}); } catch {} }
     p.ch = pc.createDataChannel('main');
     p.fast = pc.createDataChannel('fast', { ordered: false, maxRetransmits: 0 });
     const got = m => { if (p.pc === pc) this.receive(p.id, m, true); };
@@ -410,7 +412,7 @@ async function onSite() {
   const toggle = () => { const v = video(); if (!v) return; v.paused ? start(v) : v.pause(); setTimeout(push, 200); };
   const SKIP = /^(skip (intro|recap|credits|ad|ads)|skip|next episode|continue watching|keep watching|play next.*)$/i;
 
-  async function leave(pending) { if (gone) return; gone = true; clearInterval(timer); link.all({ t: '$move' }); try { sessionStorage.removeItem('couch.sid'); } catch {} await save({ pending, at: Date.now() }); setTimeout(() => { location.href = COUCH.test(s.home) ? s.home : 'https://raw.githack.com/davu1davi/ipad-tv/main/v2/index.html?tv'; }, 80); }
+  async function leave(pending) { if (gone) return; gone = true; clearInterval(timer); link.all({ t: '$move' }); try { sessionStorage.removeItem('couch.sid'); } catch {} await save({ pending, at: Date.now() }); setTimeout(() => { location.href = COUCH.test(s.home) ? s.home : 'https://raw.githack.com/davu1davi/ipad-tv/main/v3/index.html?tv'; }, 80); }
   function back() {
     if (browse && watching(video())) { browse = false; at = null; ring.classList.remove('on'); return; }
     if (location.pathname === s.start) return leave();

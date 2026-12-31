@@ -3,53 +3,9 @@
 <head>
 <meta charset="utf-8">
 <title>Couch remote</title>
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no,interactive-widget=resizes-content">
-<meta name="theme-color" content="#09090b">
-<!-- No manifest here on purpose: "Add to Home Screen" then keeps this TV's code in the address. -->
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Remote">
-<link rel="apple-touch-icon" href="icons/remote-180.png">
-<link rel="icon" href="icons/remote-180.png">
-<link rel="stylesheet" href="css/base.css">
-<link rel="stylesheet" href="css/remote.css">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{background:#09090b;color:#f4f4f5;font:18px system-ui,sans-serif;padding:40px}a{color:inherit}</style>
+<script>location.replace('../v3/remote.html' + location.search + location.hash);</script>
 </head>
-<body>
-<form id="join" hidden>
-  <h1>Connect to your TV</h1>
-  <label for="code">Code on the TV</label>
-  <input id="code" name="tvcode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="7" placeholder="ABC234">
-  <label for="name">Your name</label>
-  <input id="name" autocomplete="given-name" maxlength="14" placeholder="Shown on the TV">
-  <button class="big">Connect</button>
-  <p id="joinnote"></p>
-</form>
-
-<div id="app" hidden>
-  <header id="bar"><button id="me"></button><span id="status"></span></header>
-  <section id="tab-remote" class="tab">
-    <div id="padwrap">
-      <div id="dpad"><button data-k="up" aria-label="Up"></button><button data-k="right" aria-label="Right"></button><button data-k="down" aria-label="Down"></button><button data-k="left" aria-label="Left"></button><button data-k="ok" id="ok">OK</button></div>
-    </div>
-    <div class="keys" id="keys"></div>
-    <div id="volume"><button id="vdown" aria-label="Volume down"></button><input id="vol" type="range" min="0" max="100" aria-label="Volume"><button id="vup" aria-label="Volume up"></button></div>
-    <p id="tip" hidden></p>
-    <form id="typebox" hidden><input id="typed" autocomplete="off" autocapitalize="off" enterkeyhint="search" aria-label="Type on the TV"><button class="big">Enter</button></form>
-    <div class="reacts" id="reacts"></div>
-  </section>
-  <section id="tab-watch" class="tab" hidden><nav id="chips"></nav><div id="grid"></div></section>
-  <section id="tab-search" class="tab" hidden>
-    <form id="find"><input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Search, or paste a link"><button aria-label="Search" id="go"></button></form>
-    <div id="results"></div>
-  </section>
-  <section id="tab-more" class="tab" hidden></section>
-  <button id="nowbar" hidden></button>
-  <nav id="tabs"></nav>
-</div>
-<section id="sheet" hidden></section>
-<section id="gamepad" hidden></section>
-<div id="note" role="status"></div>
-<script type="module" src="js/remote.js"></script>
-</body>
+<body><a href="../v3/remote.html">Open Couch</a></body>
 </html>

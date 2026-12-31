@@ -105,3 +105,12 @@ body.asleep #stage{filter:brightness(.35)}
 @media (orientation:portrait){#hero{flex-basis:36%}#face{width:26vw;height:26vw}.tile{width:27vw}.tile.round,.tile.square{width:20vw}#pair,#spbox{grid-template-columns:1fr;align-content:center;justify-items:center}}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01s!important;transition-duration:.01s!important;animation-iteration-count:1!important}}
 #tune:not(.off)~#osd{opacity:0}
+
+#ears{order:2;color:#c9c9cf}#ears:empty{display:none}
+#spbox h1{font-size:clamp(38px,8vh,84px);letter-spacing:-.055em;text-wrap:balance}
+#second{position:fixed;left:0;right:0;bottom:calc(5vh + var(--b));z-index:101;display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;color:#c9c9cf;font-size:17px}
+#second input{width:148px;height:46px;border:0;border-radius:23px;background:rgba(255,255,255,.12);padding:0 18px;font-weight:600;letter-spacing:.12em;text-transform:uppercase}#second input::placeholder{color:#9a9aa3}
+#second button,#mirror button{height:46px;padding:0 22px;border-radius:23px;background:var(--ink);color:#09090b;font-weight:600}
+#mirror{position:fixed;inset:0;z-index:70;background:radial-gradient(90% 105% at 84% 0%,#2b2d7a,transparent 70%),var(--bg);display:grid;align-content:center;justify-items:start;gap:16px;padding:0 9vw}
+#mirror h1{font-size:clamp(38px,8vh,84px);letter-spacing:-.055em}#mirror p{font-size:20px;color:#c9c9cf;max-width:44ch}
+video#mir{object-fit:contain}
