@@ -40,7 +40,7 @@ function status(s) {
   if (s === 'lost') { showPad(null); }
 }
 function hear(m) {
-  if (m.t === 'you') { offerSpotify(); me = m; document.documentElement.style.setProperty('--me', m.color); }
+  if (m.t === 'you') { offerSpotify(); const k = store.get('ytKeyNew', ''); if (k) { send({ t: 'set', k: 'ytKey', v: k }); store.set('ytKeyNew', ''); note('YouTube search is on'); } me = m; document.documentElement.style.setProperty('--me', m.color); }
   else if (m.t === 'state') { state = m; stateAt = Date.now(); drawNow(); if (tab === 'more') drawMore(); else moreKey = ''; }
   else if (m.t === 'mine') { mine = m.items; if (tab === 'watch') drawWatch(); }
   else if (m.t === 'pad') showPad(m.pad);
@@ -181,6 +181,8 @@ function drawSheet() {
 // ---------- watch ----------
 const play = item => {
   buzz(12);
+  if (item.id === 'app:YouTube') { go('search'); hints(); return $('#q').focus(); }
+  if (item.id === 'app:Spotify' && library.length) { shelf = 'spot'; return go('watch'); }
   if (item.k === 'm3u') { send({ t: 'm3u', url: item.url }); return note('Adding those channels'); }
   send({ t: 'play', item: slim(item) }); note(item.k !== 'app' ? `Playing ${item.t}` : item.go && !state?.helper ? `${item.t} is on the TV` : state?.helper ? `Opening ${item.t}` : `Tap the iPad to open ${item.t}`); if (item.k === 'app') go('remote');
 };
@@ -211,8 +213,17 @@ function line(i) {
   const heart = h('button' + (saved ? '.on' : ''), { 'aria-label': `Save ${i.t}`, onclick: () => { buzz(); heart.classList.toggle('on'); send({ t: 'save', item: slim(i) }); } }, icon('heart', 21));
   return h('div.line', {}, h('button', { onclick: () => play(i) }, i.art && webURL(i.art) ? h('img.thumb', { src: i.art, alt: '', loading: 'lazy' }) : h('i.thumb', { style: { '--c': i.c } }), h('span', {}, h('b', {}, i.t), h('small', {}, i.s || ''))), canQueue(i) && h('button', { 'aria-label': `Add ${i.t} to up next`, onclick: () => queue(i) }, icon('plus', 21)), heart);
 }
+// Without a search key, YouTube itself does the searching and the copied link comes back here.
+function noKey(q) {
+  return h('div.ytbox', {}, h('h3', {}, 'YouTube'), h('a.soft.lead', { href: '../youtube.html' }, 'Turn on YouTube search'), h('p', {}, 'Free, about 3 minutes, once. After that YouTube results show up right here.'),
+    h('a.soft', { href: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q), target: '_blank', rel: 'noopener' }, q ? `Find “${q.slice(0, 24)}” in YouTube` : 'Find a video in YouTube'), h('p', {}, 'In YouTube tap Share, then Copy link. Come back and tap the button below.'), copied());
+}
+const copied = () => h('button.soft', { onclick: async () => {
+  let t = ''; try { t = await navigator.clipboard.readText(); } catch { return note('Paste the link in the search box instead'); }
+  const i = fromLink(t); if (!i || i.k === 'app') return note(i ? "That page can't play inside Couch" : 'No link copied yet'); play(i);
+} }, 'Play the link I copied');
 function hints() {
-  $('#results').replaceChildren(h('h3', {}, 'Search everything'), h('p', {}, 'Apps, channels, playlists, films and games.'), h('h3', {}, 'Or paste a link'), h('p', {}, 'YouTube, Spotify, Twitch, Vimeo, Internet Archive, or any video, music or .m3u8 link. In YouTube, tap Share, then Copy link.'));
+  $('#results').replaceChildren(...(state?.key ? [] : [noKey('')]), h('h3', {}, 'Search everything'), h('p', {}, 'Apps, channels, playlists, films and games.'), h('h3', {}, 'Or paste a link'), h('p', {}, 'YouTube, Spotify, Twitch, Vimeo, Internet Archive, or any video, music or .m3u8 link. In YouTube, tap Share, then Copy link.'));
 }
 let run = 0;
 $('#find').onsubmit = e => { e.preventDefault(); $('#q').blur(); search($('#q').value.trim()); };
@@ -223,7 +234,7 @@ async function search(q) {
   if (linked) return box.replaceChildren(h('h3', {}, linked.k === 'm3u' ? 'Add this channel list' : 'Play this link'), line(linked));
   const low = q.toLowerCase(), found = [...new Map([...mine, ...ROWS.flatMap(r => r.items)].filter(i => (i.t + ' ' + (i.s || '')).toLowerCase().includes(low)).map(i => [i.id, i])).values()];
   const section = (t, job) => { const s = h('div', {}, h('h3', {}, t), h('p', {}, 'Searching')); job.then(l => me === run && (l.length ? s.replaceChildren(h('h3', {}, t), ...l.map(line)) : s.remove())).catch(err => s.replaceChildren(h('h3', {}, t), h('p', {}, err.message === 'Failed to fetch' || err.name === 'TypeError' ? 'Not answering right now.' : err.message))); return s; };
-  const yt = state?.key ? section('YouTube', youtube(q, state.key)) : h('div', {}, h('h3', {}, 'YouTube'), h('a.soft', { href: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q), target: '_blank', rel: 'noopener' }, `Search YouTube for “${q}”`), h('p', {}, 'Then Share, Copy link, and paste it here. To see YouTube results in this list, add a free key under More.'));
+  const yt = state?.key ? section('YouTube', youtube(q, state.key)) : noKey(q);
   const sp = spotify.connected() && section('Spotify', spotify.find(q));
   box.replaceChildren(...[found.length && h('div', {}, h('h3', {}, 'On the TV'), ...found.slice(0, 12).map(line)), sp, yt, section('Classic films', movies(q))].filter(Boolean));
 }
@@ -241,7 +252,7 @@ function drawMore() {
     h('div.duo', {}, h('button.soft', { onclick: () => pick.click() }, icon('photo', 22), 'Send a photo'), h('button.soft', { onclick: () => cmd('pair') }, icon('plus', 20), 'Add a phone')), pick,
     h('h3', {}, 'Spotify'), ...(spotify.connected() ? [h('p', {}, 'Connected. Your playlists are under Watch and on the TV. Music plays through the Spotify app on your phone, even with the screen off.'), h('div.duo', {}, h('button.soft', { onclick: chooseDevice }, 'Choose where'), h('button.soft', { onclick: () => { forgetSpotify(); note('Spotify disconnected'); } }, 'Disconnect')), h('div', { id: 'spdev' })]
       : [h('p', {}, 'Bring your own playlists and liked songs, and play whole songs. Needs Premium and a one-time setup.'), h('a.soft', { href: '../spotify.html' + (store.get('spId', '') ? '?go' : '') }, 'Connect Spotify')]),
-    h('h3', {}, 'Where the sound comes out'), seg([[s.tvName || 'TV', 'tv'], ['This phone', id], ...(s.screens || []).map(x => [x.name, x.id])], s.sound || 'tv', v => { if (v === id) listen(true); else { ears = false; stopEars(); set('sound', v); } }), h('p', {}, 'Netflix, Disney+ and other copy-protected apps always play on the iPad itself.'),
+    h('h3', {}, 'Where the sound comes out'), seg([[s.tvName || 'TV', 'tv'], ['This phone', id], ...(s.screens || []).map(x => [x.name, x.id])], s.sound || 'tv', v => { if (v === id) listen(true); else { ears = false; stopEars(); set('sound', v); } }), h('p', {}, 'Netflix, Disney+ and other copy-protected apps always sound on the iPad. For those, connect the iPad to the car by Bluetooth.'),
     s.sound === id && [h('p', {}, 'Voices not matching the lips? Nudge the sound.'), h('div.trim', {}, h('button.soft', { onclick: () => nudgeSound(.05) }, 'Earlier'), h('b', {}, trim ? `${trim > 0 ? '+' : '−'}${Math.abs(trim).toFixed(2)} s` : 'In step'), h('button.soft', { onclick: () => nudgeSound(-.05) }, 'Later'))],
     h('h3', {}, 'Second screen'), h('p', {}, (s.screens || []).length ? `Mirroring now: ${s.screens.map(x => x.name).join(', ')}` : 'Open this link on a computer or another iPad and it shows the same thing.'), h('button.soft', { onclick: shareScreen }, 'Send the link'),
     h('h3', {}, 'App control'), h('p', {}, s.helper ? 'On. This phone can drive Netflix and the other apps, and Home brings you back.' : 'Off. A one-time setup on the iPad lets this phone drive Netflix and the other apps.'), !s.helper && h('button.soft', { onclick: () => { cmd('setup'); note('Look at the iPad'); } }, 'Set it up on the iPad'),
@@ -249,7 +260,7 @@ function drawMore() {
     h('h3', {}, 'Sleep timer'), seg([['Off', 0], ['15', 15], ['30', 30], ['60', 60], ['90', 90]], s.sleep ? -1 : 0, v => cmd('sleep', v)), s.sleep ? h('p', {}, `The TV sleeps at ${new Date(s.sleep).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`) : '',
     h('h3', {}, 'Weather on the TV'), h('p', {}, s.city ? `Showing ${s.city}. Clear it to follow the iPad again.` : 'Follows the iPad as you travel. Type a city only if you want a different one.'), field('City', s.city, 'city'),
     h('h3', {}, 'Add a channel list'), field('Link to an .m3u playlist', '', '', i => { const x = webURL(i.value.trim()); if (!x) return note('That is not a link'); send({ t: 'm3u', url: x }); i.value = ''; note('Adding those channels'); }),
-    h('h3', {}, 'YouTube search key'), field(s.key ? 'A key is saved' : 'YouTube Data API key', '', 'ytKey'), h('p', {}, 'Optional and free from Google Cloud. It turns on YouTube results inside Search.'),
+    h('h3', {}, 'YouTube search'), h('p', {}, s.key ? 'On. Search any video from the Search tab.' : 'Off. Turn it on once to find and play YouTube videos inside Couch.'), h('a.soft', { href: '../youtube.html' }, s.key ? 'Change the key' : 'Turn on YouTube search'),
     h('h3', {}, 'Phones connected'), h('p', {}, (s.people || []).map(p => p.name).join(', ') || 'None yet'),
     h('button.soft', { onclick: () => { link?.close(); link = null; $('#app').hidden = true; $('#join').hidden = false; $('#join h1').textContent = 'Connect to your TV'; } }, 'Change name or TV')].flat().filter(Boolean));
 }

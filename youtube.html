@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Turn on YouTube search in Couch</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#09090b">
+<meta name="referrer" content="no-referrer">
+<link rel="stylesheet" href="v3/css/base.css">
+<style>
+html,body{overflow:auto;height:auto}
+main{max-width:620px;margin:0 auto;padding:calc(44px + var(--t)) 24px 80px}
+h1{font-size:clamp(38px,9vw,56px);letter-spacing:-.05em}
+main>p{font-size:18px;color:#c9c9cf;margin-top:16px}
+ol{list-style:none;padding:0;counter-reset:n;margin-top:40px;display:grid;gap:36px}
+li{counter-increment:n;display:grid;grid-template-columns:40px minmax(0,1fr)}
+li::before{content:counter(n);font-size:28px;font-weight:600;letter-spacing:-.04em;line-height:1.05;color:var(--dim)}
+h2{font-size:23px}li p{font-size:17px;color:#c9c9cf;margin-top:8px}li b{color:var(--ink);font-weight:550}
+.go{display:inline-block;margin-top:16px;padding:14px 24px;border-radius:28px;background:var(--ink);color:#09090b;font-weight:600;font-size:18px;text-decoration:none}
+.copy{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;width:100%;text-align:left;margin-top:10px;padding:12px 16px;border-radius:16px;background:#1f1f23;font-size:16px}
+.copy small{color:#b4b4bc;grid-column:1}.copy span{overflow-wrap:anywhere;grid-column:1}.copy i{grid-area:1/2/3/3;font-style:normal;font-weight:600}
+input{width:100%;height:54px;border:0;border-radius:16px;background:#1f1f23;padding:0 18px;font-size:17px;color:var(--ink);margin-top:12px;-webkit-appearance:none}
+#say{color:#ffc53d}#say:empty{display:none}
+</style>
+</head>
+<body>
+<main>
+  <h1>Turn on YouTube search</h1>
+  <p id="say" role="status"></p>
+  <p>Google gives out free search keys. Get one here once, and you can find and play YouTube videos inside Couch. No card needed.</p>
+  <ol>
+    <li><div><h2>Switch it on at Google</h2><p>Log in with any Google account and agree to the terms. If it asks for a project, create one with any name. Then tap <b>Enable</b>.</p><a class="go" href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Open Google's page</a></div></li>
+    <li><div><h2>Make the key</h2><p>Tap <b>Create credentials</b>, then <b>API key</b>. If it asks what the key may be used for, choose <b>YouTube Data API v3</b>. Copy the key it shows. It starts with <b>AIza</b>.</p><a class="go" href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Open the keys page</a></div></li>
+    <li><div><h2>Paste it here</h2><p>Couch checks that it works before saving it.</p>
+      <form id="form"><input id="key" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AIza..." aria-label="YouTube key"><button class="go">Check and save</button></form></div></li>
+  </ol>
+</main>
+<script type="module">
+import { $, store } from './v3/js/ui.js';
+const say = t => { $('#say').textContent = t; scrollTo(0, 0); };
+$('#form').onsubmit = async e => {
+  e.preventDefault(); const key = (/[\w-]{30,60}/.exec($('#key').value) || [''])[0]; if (!key) return say('That does not look like a key. It is a long code that starts with AIza.');
+  say('Checking');
+  try {
+    const r = await fetch('https://www.googleapis.com/youtube/v3/videos?part=id&id=jNQXAC9IVRw&key=' + encodeURIComponent(key)), j = await r.json();
+    if (!r.ok) { const m = String(j.error?.message || ''); return say(/not valid/i.test(m) ? 'Google does not know that key. Copy it again, all of it.' : /has not been used|disabled/i.test(m) ? 'The key is fine, but step 1 is not done yet. Tap Enable there, wait a minute, then try again.' : /blocked|referer/i.test(m) ? 'This key is not allowed to use YouTube. In its settings, allow YouTube Data API v3.' : 'Google said: ' + m.replace(/<[^>]+>/g, '').slice(0, 160)); }
+  } catch { return say('No connection. Try again.'); }
+  store.set('ytKeyNew', key); location.href = 'v3/remote.html' + (store.get('tv', '') ? '?tv=' + encodeURIComponent(store.get('tv')) : '');
+};
+</script>
+</body>
+</html>
