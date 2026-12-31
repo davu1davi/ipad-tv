@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Connect Spotify to Couch</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#09090b">
+<meta name="referrer" content="no-referrer">
+<link rel="stylesheet" href="v3/css/base.css">
+<style>
+html,body{overflow:auto;height:auto}
+main{max-width:620px;margin:0 auto;padding:calc(44px + var(--t)) 24px 80px}
+h1{font-size:clamp(38px,9vw,56px);letter-spacing:-.05em}
+main>p{font-size:18px;color:#c9c9cf;margin-top:16px}
+ol{list-style:none;padding:0;counter-reset:n;margin-top:40px;display:grid;gap:36px}
+li{counter-increment:n;display:grid;grid-template-columns:40px minmax(0,1fr)}
+li::before{content:counter(n);font-size:28px;font-weight:600;letter-spacing:-.04em;line-height:1.05;color:var(--dim)}
+h2{font-size:23px}li p{font-size:17px;color:#c9c9cf;margin-top:8px}li b{color:var(--ink);font-weight:550}
+.go{display:inline-block;margin-top:16px;padding:14px 24px;border-radius:28px;background:var(--ink);color:#09090b;font-weight:600;font-size:18px;text-decoration:none}
+.copy{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;width:100%;text-align:left;margin-top:10px;padding:12px 16px;border-radius:16px;background:#1f1f23;font-size:16px}
+.copy small{color:#b4b4bc;grid-column:1}.copy span{overflow-wrap:anywhere;grid-column:1}.copy i{grid-area:1/2/3/3;font-style:normal;font-weight:600}
+input{width:100%;height:54px;border:0;border-radius:16px;background:#1f1f23;padding:0 18px;font-size:17px;color:var(--ink);margin-top:12px;-webkit-appearance:none}
+#say{color:#ffc53d}#say:empty{display:none}
+</style>
+</head>
+<body>
+<main>
+  <h1 id="head">Connect your Spotify</h1>
+  <p id="say" role="status"></p>
+  <div id="steps" hidden>
+  <p>Do this once, on the phone that plays the sound. You need Spotify Premium. Your password goes only to Spotify.</p>
+  <ol>
+    <li><div><h2>Open Spotify's page</h2><p>Log in with your own Spotify, and accept the terms if it asks. Then come back here for step 2.</p><a class="go" href="https://developer.spotify.com/dashboard/create" target="_blank" rel="noopener">Open Spotify's page</a></div></li>
+    <li><div><h2>Fill in the form</h2><p>Tap each one to copy it, then paste it into the matching box.</p>
+      <button class="copy" data-v="Couch"><small>App name</small><span>Couch</span><i>Copy</i></button>
+      <button class="copy" data-v="My own remote"><small>App description</small><span>My own remote</span><i>Copy</i></button>
+      <button class="copy" id="uri"><small>Redirect URI</small><span></span><i>Copy</i></button>
+      <p>If it asks which API you'll use, tick <b>Web API</b>. Agree to the terms and tap <b>Save</b>.</p></div></li>
+    <li><div><h2>Paste the Client ID</h2><p>Spotify now shows a <b>Client ID</b>, a long code of letters and numbers. Copy it and paste it here. You don't need the Client secret.</p>
+      <form id="form"><input id="cid" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Client ID" aria-label="Client ID"><button class="go">Connect</button></form></div></li>
+  </ol>
+  </div>
+</main>
+<script type="module">
+import { signIn, finish, cleanId, HOME } from './v3/js/spotify.js';
+import { $, store } from './v3/js/ui.js';
+const say = t => ($('#say').textContent = t), q = new URLSearchParams(location.search);
+$('#uri').dataset.v = $('#uri span').textContent = HOME;
+for (const b of document.querySelectorAll('.copy')) b.onclick = async () => { const i = b.querySelector('i'); try { await navigator.clipboard.writeText(b.dataset.v); i.textContent = 'Copied'; } catch { i.textContent = 'Hold to copy'; b.querySelector('span').style.userSelect = b.querySelector('span').style.webkitUserSelect = 'text'; } setTimeout(() => (i.textContent = 'Copy'), 1800); };
+$('#cid').value = store.get('spId', '');
+$('#form').onsubmit = e => { e.preventDefault(); const id = cleanId($('#cid').value); if (!id) { say('That is not a Client ID. It has 32 letters and numbers.'); return scrollTo(0, 0); } signIn(id); };
+const back = () => location.replace('v3/remote.html' + (store.get('tv', '') ? '?tv=' + encodeURIComponent(store.get('tv')) : ''));
+if (q.has('code') || q.has('error')) {
+  history.replaceState(null, '', location.pathname); $('#head').textContent = 'Connecting';
+  finish(q).then(back).catch(e => { $('#head').textContent = 'Connect your Spotify'; say(e.why ? e.message : 'No connection. Try again.'); $('#steps').hidden = false; });
+} else if (q.has('go') && store.get('spId', '')) signIn(store.get('spId'));
+else $('#steps').hidden = false;
+</script>
+</body>
+</html>

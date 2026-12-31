@@ -12,6 +12,7 @@ export class Follower {
     const d = this.deck; this.s = s.item ? s : null;
     if (!s.item) { this.key = ''; if (d.item) d.stop(); return; }
     if (d.muted !== !!s.muted) d.mute(!!s.muted);
+    d.app = !!s.app;
     if (s.item.k === 'yt' && !s.v) return; // the main screen has not picked its video yet
     const key = s.item.id + '|' + (s.v || '');
     if (key !== this.key) {
@@ -21,6 +22,9 @@ export class Follower {
       if (s.dur) it.start = Math.max(0, this.target());
       this.opt.load?.(s.item); d.load(it);
     } else if (s.jumps !== this.jumps) { this.jumps = s.jumps; if (['sp'].includes(d.kind)) d.seek(s.jumpTo); else { this.drift = []; this.quick = true; this.hold = Date.now() + (d.kind === 'yt' ? 500 : 0); } }
+  }
+  mirror(s) { // a screen that only shows the song: keep its title and clock right
+    if (s.item && this.deck.away && this.deck.item) this.deck.report({ now: true, playing: s.playing, pos: s.dur ? this.target() : 0, dur: s.dur, ...s.track });
   }
   failed() { this.failedAt = Date.now(); if (++this.misses < 4) this.key = ''; }
   tick() {

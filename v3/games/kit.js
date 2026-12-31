@@ -1,6 +1,7 @@
 // Sound effects made on the spot, on the TV or on whichever phone is the speaker.
 export class Synth {
   unlock() { try { this.ac = new (window.AudioContext || window.webkitAudioContext)(); this.ac.resume(); try { navigator.audioSession.type = 'playback'; } catch {} this.out = this.ac.createGain(); this.out.connect(this.ac.destination); [330, 440, 660].forEach((f, i) => setTimeout(() => this.beep(f, .16, 'sine', .12), i * 90)); } catch {} }
+  rest(on) { if (!this.ac || this.resting === on) return; this.resting = on; try { navigator.audioSession.type = on ? 'auto' : 'playback'; } catch {} on ? this.ac.suspend() : this.ac.resume(); } // step aside, or iOS would pause the Spotify app
   level(v) { if (this.out) this.out.gain.value = (v / 100) ** 1.6; }
   beep(f, len = .08, type = 'square', vol = .06, slide = 0) {
     if (this.away) return this.away({ t: 'beep', a: [f, len, type, vol, slide] });

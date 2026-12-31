@@ -4,6 +4,7 @@ import { LOGOS } from './logos.js';
 import { Deck } from './players.js';
 import { Follower } from './sync.js';
 import { Synth } from '../games/kit.js';
+import * as spotify from './spotify.js';
 import { RemoteLink, rid, cleanCode } from './link.js';
 
 let link, state = null, mine = [], me = { color: '#4da3ff' }, stateAt = 0;
@@ -39,11 +40,12 @@ function status(s) {
   if (s === 'lost') { showPad(null); }
 }
 function hear(m) {
-  if (m.t === 'you') { me = m; document.documentElement.style.setProperty('--me', m.color); }
+  if (m.t === 'you') { offerSpotify(); me = m; document.documentElement.style.setProperty('--me', m.color); }
   else if (m.t === 'state') { state = m; stateAt = Date.now(); drawNow(); if (tab === 'more') drawMore(); else moreKey = ''; }
   else if (m.t === 'mine') { mine = m.items; if (tab === 'watch') drawWatch(); }
   else if (m.t === 'pad') showPad(m.pad);
-  else if (m.t === 'sync') earSync(m);
+  else if (m.t === 'sync') { if (spotify.connected()) player.follow(m.app === id ? m : {}); earSync(m); }
+  else if (m.t === 'spot') player.next();
   else if (m.t === 'beep') { if (ears) synth.beep(...m.a); }
   else if (m.t === 'noise') { if (ears) synth.hiss(m); }
 }
@@ -64,16 +66,42 @@ function listen(on) {
 const stayAwake = async () => { if (ears) try { wake = await navigator.wakeLock?.request('screen'); } catch {} };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { stayAwake(); if (ears) synth.ac?.resume?.(); } });
 function stopEars() { follower?.set({}); synth.calm(); wake?.release?.().catch(() => {}); showSpeaker(); }
-function earSync(m) { if (m.sound !== id) { if (ears) { ears = false; stopEars(); drawEar(); } return; } if (ears) { follower.set(m); showSpeaker(); } }
+function earSync(m) { if (m.sound !== id) { if (ears) { ears = false; stopEars(); drawEar(); } return; } if (ears) { synth.rest(!!m.app); follower.set(m.app ? {} : m); showSpeaker(); } }
 function showSpeaker() { $('#speaker').hidden = !deck?.item || deck.kind === 'radio'; }
 setInterval(() => { if (ears && deck?.item && deck.started && ['sp', 'radio'].includes(deck.kind)) send({ t: 'spk', playing: deck.playing, pos: deck.pos, dur: deck.dur }); }, 1500);
 function drawEar() {
   const b = $('#ear'), here = mineSound(), lost = here && !ears; b.classList.toggle('on', here && ears);
   const other = state?.sound && state.sound !== 'tv' && !here;
   b.replaceChildren(icon('sound', 18), lost ? 'Tap for sound' : here ? 'Sound here' : other ? 'Sound elsewhere' : `Sound on ${state?.tvName || 'TV'}`);
-  $('#volume').hidden = !!state?.sound && state.sound !== 'tv'; drawTyping();
+  $('#volume').hidden = !!state?.own || !!state?.sound && state.sound !== 'tv'; drawTyping();
 }
 $('#ear').onclick = () => { const go = !(mineSound() && ears); listen(go); note(go ? 'Sound comes out of this phone. Use its volume buttons.' : 'Sound is back on the TV'); };
+
+// ---------- this person's own Spotify ----------
+let library = [], libraryAt = 0;
+const player = new spotify.Player({
+  tell: ({ t, ...m }) => send({ t: 'spk', title: t, t2: player.cur, ...m }),
+  asleep: item => drawWake(item), problem: text => { note(text); if (!spotify.connected()) forgetSpotify(); }, quiet: () => synth.rest(true),
+});
+async function offerSpotify() { // tell the TV whose Spotify it can use, and what is in it
+  if (!spotify.connected()) return;
+  send({ t: 'spot', on: true, items: library.length ? library : undefined });
+  if (Date.now() - libraryAt < 6e5) return; libraryAt = Date.now();
+  try { library = await spotify.library(); send({ t: 'spot', on: true, items: library }); if (tab === 'watch') drawWatch(); } catch (e) { libraryAt = 0; note(e.why ? e.message : 'No connection to Spotify'); if (e.why === 'signin') forgetSpotify(); }
+}
+function forgetSpotify() { spotify.signOut(); library = []; libraryAt = 0; player.drop(); send({ t: 'spot', on: false }); moreKey = ''; if (tab === 'more') drawMore(); }
+function drawWake(item) { // the Spotify app only listens once it has been opened
+  const box = $('#wake'); box.hidden = !item; if (!item) return box.replaceChildren();
+  const app = item.uri.startsWith('collection') ? 'spotify:collection:tracks' : 'spotify:' + item.uri.replace('/', ':');
+  box.replaceChildren(h('b', {}, 'Wake up Spotify'), h('p', {}, 'Open it, press play on anything, then come back here. Couch takes over from there.'), h('div.duo', {}, h('a.soft.lead', { href: app }, 'Open Spotify'), h('button.soft', { onclick: () => player.wake() }, 'Try again')));
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(() => player.wake(), 700); });
+async function chooseDevice() {
+  try {
+    const all = await spotify.devices(), box = $('#spdev'); if (!box) return;
+    box.replaceChildren(...[{ name: '', label: 'Automatic' }, ...all].map(d => h('button.soft' + (store.get('spDev', '') === d.name ? '.lead' : ''), { onclick: () => { store.set('spDev', d.name); note(d.name ? `Spotify will play on ${d.name}` : 'Spotify will play on your phone'); chooseDevice(); } }, d.label || d.name)), all.length ? '' : h('p', {}, 'Only devices with Spotify open show up here.'));
+  } catch (e) { note(e.why ? e.message : 'No connection to Spotify'); }
+}
 
 // ---------- tabs ----------
 let tab = 'remote';
@@ -100,7 +128,7 @@ const sendVol = throttle(to => send({ t: 'cmd', c: 'vol', to }));
 const nudge = d => { buzz(); volHeld = Date.now(); paintVol(Math.max(0, Math.min(100, +vol.value + d))); sendVol(+vol.value); };
 vol.oninput = () => { volHeld = Date.now(); paintVol(+vol.value); sendVol(+vol.value); };
 $('#vdown').append('−'); $('#vup').append('+'); $('#vdown').onclick = () => nudge(-8); $('#vup').onclick = () => nudge(8);
-const VOLNOTE = { locked: "This one locks its volume. Use the iPad's side buttons. Mute still works.", helper: "To change YouTube's volume from here, set up App control under More.", tap: 'Tap the iPad once, then the volume works.' };
+const VOLNOTE = { spot: 'Use the volume buttons on the phone playing Spotify.', locked: "This one locks its volume. Use the iPad's side buttons. Mute still works.", helper: "To change YouTube's volume from here, set up App control under More.", tap: 'Tap the iPad once, then the volume works.' };
 $('#keys').append(
   key('back', 'Back', () => { buzz(); send({ t: 'key', k: 'back' }); }), key('home', 'Home', () => { buzz(); send({ t: 'key', k: 'home' }); }), key('mute', 'Mute', () => cmd('mute')), key('next', 'Next', () => cmd('next')),
   key('-10s', 'Back 10 seconds', () => cmd('rel', -10)), playKey, key('+30s', 'Forward 30 seconds', () => cmd('rel', 30)), key('stop', 'Stop', () => cmd('stop')));
@@ -168,7 +196,7 @@ function card(i) {
     canQueue(i) && h('button.add', { 'aria-label': `Add ${i.t} to up next`, onclick: () => queue(i) }, icon('plus', 20)));
 }
 function drawWatch() {
-  const all = [SHELVES[0], ...(mine.length ? [{ id: 'mine', t: 'My list', items: mine }] : []), ...SHELVES.slice(1)];
+  const all = [SHELVES[0], ...(library.length ? [{ id: 'spot', t: 'Your Spotify', items: library }] : []), ...(mine.length ? [{ id: 'mine', t: 'My list', items: mine }] : []), ...SHELVES.slice(1)];
   if (!all.some(r => r.id === shelf)) shelf = 'apps';
   $('#chips').replaceChildren(...all.map(r => h('button' + (r.id === shelf ? '.on' : ''), { onclick: () => { shelf = r.id; drawWatch(); $('#tab-watch').scrollTop = 0; } }, r.t)));
   const row = all.find(r => r.id === shelf);
@@ -196,20 +224,23 @@ async function search(q) {
   const low = q.toLowerCase(), found = [...new Map([...mine, ...ROWS.flatMap(r => r.items)].filter(i => (i.t + ' ' + (i.s || '')).toLowerCase().includes(low)).map(i => [i.id, i])).values()];
   const section = (t, job) => { const s = h('div', {}, h('h3', {}, t), h('p', {}, 'Searching')); job.then(l => me === run && (l.length ? s.replaceChildren(h('h3', {}, t), ...l.map(line)) : s.remove())).catch(err => s.replaceChildren(h('h3', {}, t), h('p', {}, err.message === 'Failed to fetch' || err.name === 'TypeError' ? 'Not answering right now.' : err.message))); return s; };
   const yt = state?.key ? section('YouTube', youtube(q, state.key)) : h('div', {}, h('h3', {}, 'YouTube'), h('a.soft', { href: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q), target: '_blank', rel: 'noopener' }, `Search YouTube for “${q}”`), h('p', {}, 'Then Share, Copy link, and paste it here. To see YouTube results in this list, add a free key under More.'));
-  box.replaceChildren(...[found.length && h('div', {}, h('h3', {}, 'On the TV'), ...found.slice(0, 12).map(line)), yt, section('Classic films', movies(q))].filter(Boolean));
+  const sp = spotify.connected() && section('Spotify', spotify.find(q));
+  box.replaceChildren(...[found.length && h('div', {}, h('h3', {}, 'On the TV'), ...found.slice(0, 12).map(line)), sp, yt, section('Classic films', movies(q))].filter(Boolean));
 }
 
 // ---------- more ----------
 let moreKey = '';
 const set = (k, v) => { buzz(); send({ t: 'set', k, v }); };
 function drawMore() {
-  const s = state || {}, sig = JSON.stringify([s.sound, s.screens, trim, ears, s.helper, s.layer, s.saver, s.city, !!s.key, s.sleep, s.people]);
+  const s = state || {}, sig = JSON.stringify([spotify.connected(), s.sound, s.screens, trim, ears, s.helper, s.layer, s.saver, s.city, !!s.key, s.sleep, s.people]);
   if (sig === moreKey || $('#tab-more').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; moreKey = sig;
   const seg = (opts, val, fn) => h('div.seg', {}, opts.map(([t, v]) => h('button' + (v === val ? '.on' : ''), { onclick: () => fn(v) }, t)));
   const field = (ph, val, k, done) => { const i = h('input', { placeholder: ph, value: val || '', autocomplete: 'off', 'aria-label': ph }); return h('form.with', { onsubmit: e => { e.preventDefault(); i.blur(); done ? done(i) : (set(k, i.value.trim()), note('Saved')); } }, i, h('button.soft', {}, 'Save')); };
   const pick = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { if (pick.files[0]) sendPhoto(pick.files[0]); pick.value = ''; } });
   $('#tab-more').replaceChildren(...[
     h('div.duo', {}, h('button.soft', { onclick: () => pick.click() }, icon('photo', 22), 'Send a photo'), h('button.soft', { onclick: () => cmd('pair') }, icon('plus', 20), 'Add a phone')), pick,
+    h('h3', {}, 'Spotify'), ...(spotify.connected() ? [h('p', {}, 'Connected. Your playlists are under Watch and on the TV. Music plays through the Spotify app on your phone, even with the screen off.'), h('div.duo', {}, h('button.soft', { onclick: chooseDevice }, 'Choose where'), h('button.soft', { onclick: () => { forgetSpotify(); note('Spotify disconnected'); } }, 'Disconnect')), h('div', { id: 'spdev' })]
+      : [h('p', {}, 'Bring your own playlists and liked songs, and play whole songs. Needs Premium and a one-time setup.'), h('a.soft', { href: '../spotify.html' + (store.get('spId', '') ? '?go' : '') }, 'Connect Spotify')]),
     h('h3', {}, 'Where the sound comes out'), seg([[s.tvName || 'TV', 'tv'], ['This phone', id], ...(s.screens || []).map(x => [x.name, x.id])], s.sound || 'tv', v => { if (v === id) listen(true); else { ears = false; stopEars(); set('sound', v); } }), h('p', {}, 'Netflix, Disney+ and other copy-protected apps always play on the iPad itself.'),
     s.sound === id && [h('p', {}, 'Voices not matching the lips? Nudge the sound.'), h('div.trim', {}, h('button.soft', { onclick: () => nudgeSound(.05) }, 'Earlier'), h('b', {}, trim ? `${trim > 0 ? '+' : '−'}${Math.abs(trim).toFixed(2)} s` : 'In step'), h('button.soft', { onclick: () => nudgeSound(-.05) }, 'Later'))],
     h('h3', {}, 'Second screen'), h('p', {}, (s.screens || []).length ? `Mirroring now: ${s.screens.map(x => x.name).join(', ')}` : 'Open this link on a computer or another iPad and it shows the same thing.'), h('button.soft', { onclick: shareScreen }, 'Send the link'),

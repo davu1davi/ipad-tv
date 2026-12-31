@@ -114,3 +114,4 @@ body.asleep #stage{filter:brightness(.35)}
 #mirror{position:fixed;inset:0;z-index:70;background:radial-gradient(90% 105% at 84% 0%,#2b2d7a,transparent 70%),var(--bg);display:grid;align-content:center;justify-items:start;gap:16px;padding:0 9vw}
 #mirror h1{font-size:clamp(38px,8vh,84px);letter-spacing:-.055em}#mirror p{font-size:20px;color:#c9c9cf;max-width:44ch}
 video#mir{object-fit:contain}
+#sphost p{margin-top:18px;font-size:clamp(20px,3.4vh,34px);color:#d5d5da}

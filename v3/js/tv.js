@@ -18,6 +18,7 @@ const settings = { saver: true, city: '', ytKey: '', ...store.get('settings', {}
 const mine = store.get('mine', []);
 let recent = store.get('recent', []);
 let queue = [];
+let spot = null, spotItems = []; // the phone with its own Spotify connected, and that person's playlists
 const people = new Map(); // id -> {id, name, color, here}
 const remoteURL = () => { const u = new URL('remote.html', location.href); u.search = u.hash = ''; return u.href; };
 
@@ -44,7 +45,8 @@ const host = new GameHost($('#cv'), {
 let rows = [], at = { r: 0, c: 0 }; const memory = {};
 function shelf() {
   const seen = recent.map(r => find(r.id) || r).filter(r => r.k !== 'app');
-  return [SHELVES[0], ...(mine.length ? [{ id: 'mine', t: 'My list', items: mine.map(m => find(m.id) || m) }] : []), ...(seen.length ? [{ id: 'recent', t: 'Recent', items: seen }] : []), ...SHELVES.slice(1)];
+  const shelves = SHELVES.slice(1).map(r => (r.id === 'music' && spotItems.length ? { ...r, items: [...spotItems, ...r.items.filter(i => !spotItems.some(x => x.id === i.id))] } : r));
+  return [SHELVES[0], ...(mine.length ? [{ id: 'mine', t: 'My list', items: mine.map(m => find(m.id) || m) }] : []), ...(seen.length ? [{ id: 'recent', t: 'Recent', items: seen }] : []), ...shelves];
 }
 const mark = name => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS(s.namespaceURI, 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'mark'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', LOGOS[name]); p.setAttribute('fill', 'currentColor'); s.append(p); return s; };
 const SCENE = { outside: 'linear-gradient(#16245c,#80406a 60%,#f0905a)', newyear: 'radial-gradient(circle at 70% 30%,#d9a520,transparent 45%),#1c1730', fire: 'radial-gradient(90% 90% at 50% 110%,#ff8a1f,#8a2a08 45%,#160803)', rain: 'linear-gradient(#0c1c2b,#2e5a75)', clock: 'linear-gradient(120deg,#1b1b22,#3b3b48)', photos: 'linear-gradient(120deg,#3c2540,#7a4a63)' };
@@ -119,7 +121,7 @@ function valid(it) { // items can come from a phone: only accept what we underst
   const out = { id: s(it.id, 1200), k: s(it.k, 10), t: s(it.t, 120) || 'Untitled', s: s(it.s, 120), c: /^#[0-9a-f]{6}$/i.test(it.c) ? it.c : '#28415e', art: webURL(it.art) || undefined };
   const word = v => (/^[\w.-]{1,200}$/.test(v || '') ? v : undefined);
   if (['hls', 'file', 'radio', 'app'].includes(out.k)) { out.url = webURL(it.url); return out.id && out.url ? out : null; }
-  if (out.k === 'sp') { if (/^(track|album|playlist|artist|episode|show)\/\w{10,40}$/.test(it.uri)) out.uri = it.uri; return out.id && out.uri ? out : null; }
+  if (out.k === 'sp') { out.square = true; if (/^((track|album|playlist|artist|episode|show)\/\w{10,40}|collection\/tracks)$/.test(it.uri)) out.uri = it.uri; return out.id && out.uri ? out : null; }
   if (['yt', 'ia', 'tw', 'vimeo'].includes(out.k)) { for (const k of ['v', 'list', 'ia', 'ch', 'video', 'h']) if (word(it[k])) out[k] = it[k]; return out.id && (out.v || out.list || out.ia || out.ch || out.video) ? out : null; }
   return null;
 }
@@ -129,7 +131,7 @@ function open(item) {
   closeOver();
   if (item.k === 'app') return launch(item);
   stageFor(item);
-  if (item.k !== 'game' && item.k !== 'scene') { remember(item); deck.load(item); if (item.k === 'radio') $('#radio').hidden = false; osd(6000); }
+  if (item.k !== 'game' && item.k !== 'scene') { remember(item); deck.app = spotOn(); if (item.uri === 'collection/tracks' && !deck.app) { toast('Open Couch on the phone with Spotify first', '#ff5d5d'); return goHome(); } deck.load(item); if (item.k === 'radio') $('#radio').hidden = false; osd(6000); }
   push();
 }
 const slim = i => (find(i.id) ? { id: i.id } : i);
@@ -150,6 +152,7 @@ function remember(item) { recent = [item, ...recent.filter(x => x.id !== item.id
 function next(ended) {
   if (MIRROR) return;
   if (!ended && deck.skip()) return;
+  if (!ended && deck.own && !queue.length) return link.send(spot, { t: 'spot', c: 'next' });
   const n = queue.shift();
   if (n) open(n); else goHome();
 }
@@ -223,7 +226,7 @@ function state() {
   return {
     t: 'state', layer: over || layer, sleep: sleepAt, saver: settings.saver, city: settings.city, key: settings.ytKey,
     now: now && { id: now.id, k: now.k, t: d ? deck.title : now.t, s: now.s, c: now.c, playing: d ? deck.playing : true, pos: d ? deck.pos : 0, dur: d ? deck.dur : 0 },
-    sound, tvName: device(), screens: [...screens.values()].map(({ id, name }) => ({ id, name })), helper: !!helper(), item: over === 'launch' ? $('#launch h1')?.textContent : undefined,
+    sound, spot, own: deck.own && !!deck.item || undefined, tvName: device(), screens: [...screens.values()].map(({ id, name }) => ({ id, name })), helper: !!helper(), item: over === 'launch' ? $('#launch h1')?.textContent : undefined,
     muted: deck.muted, vol: deck.vol, volNote: deck.volNote || undefined, tap: deck.tapping || undefined,
     queue: queue.map(q => ({ id: q.id, t: q.t, c: q.c })), people: [...people.values()].filter(p => p.here).map(({ id, name, color }) => ({ id, name, color })),
   };
@@ -237,13 +240,14 @@ setInterval(() => { if (deck.item && deck.playing && anyone()) push(); }, 10000)
 // sound is 'tv', or the id of the phone or screen whose speaker is in charge.
 const screens = new Map(); let sound = 'tv', flowing = false, lastPos = 0, stuck = 0, sentLists = '';
 const toScreens = m => { for (const id of screens.keys()) link.send(id, m); };
-const players = () => [...new Set([...screens.keys(), ...(sound === 'tv' ? [] : [sound])])];
+const players = () => [...new Set([...screens.keys(), ...(sound === 'tv' ? [] : [sound]), ...(spotOn() ? [spot] : [])])];
+const spotOn = () => !!(spot && people.get(spot)?.here);
 function tellScreens() {
   if (MIRROR || !screens.size) return;
-  const lists = JSON.stringify([mine, recent]); if (lists !== sentLists) { sentLists = lists; toScreens({ t: 'lists', mine, recent }); }
+  const lists = JSON.stringify([mine, recent, spotItems]); if (lists !== sentLists) { sentLists = lists; toScreens({ t: 'lists', mine, recent, spot: spotItems }); }
   toScreens({ t: 'scr', layer, over, row: rows[at.r]?.id, c: at.c, now, item: over === 'launch' ? $('#launch').dataset.t : undefined, sky, saver: settings.saver, sound: soundName(), people: [...people.values()].filter(p => p.here).map(({ id, name, color }) => ({ id, name, color })) });
 }
-const syncMsg = () => (!deck.item ? { t: 'sync', sound } : { t: 'sync', sound, item: now, v: now?.k === 'yt' ? deck.videoId : undefined, playing: deck.away ? deck.playing : flowing && deck.playing, pos: deck.pos, dur: deck.dur, date: deck.date, at: Date.now(), jumps: deck.jumps, jumpTo: deck.jumpTo, muted: deck.muted });
+const syncMsg = () => (!deck.item ? { t: 'sync', sound } : { t: 'sync', sound, item: now, v: now?.k === 'yt' ? deck.videoId : undefined, playing: deck.away ? deck.playing : flowing && deck.playing, pos: deck.pos, dur: deck.dur, date: deck.date, at: Date.now(), jumps: deck.jumps, jumpTo: deck.jumpTo, app: deck.own ? spot : undefined, track: deck.track || undefined, muted: deck.muted });
 const tellPlayers = () => { if (MIRROR) return; const to = players(); if (!to.length) return; const m = syncMsg(); for (const id of to) link.send(id, m); };
 setInterval(() => { // an advert or a stall here should hold the others too
   if (MIRROR || !deck.item) return; const p = deck.pos, moved = Math.abs(p - lastPos) > .02; lastPos = p; stuck = moved ? 0 : stuck + 1;
@@ -267,9 +271,9 @@ function mirrorLink() {
     state: s => mirrorNote(s), rtt: () => {},
     film: s => { const v = $('#mir'); v.srcObject = s; v.play().catch(() => {}); },
     message(m) {
-      if (m.t === 'sync') { deck.hush(m.sound !== id); follower.set(m); }
+      if (m.t === 'sync') { deck.hush(m.sound !== id); follower.set(m); follower.mirror(m); }
       else if (m.t === 'scr') mirrorScreen(m);
-      else if (m.t === 'lists') { mine.splice(0, mine.length, ...m.mine); recent = m.recent; drawRows(); }
+      else if (m.t === 'lists') { mine.splice(0, mine.length, ...m.mine); recent = m.recent; spotItems = m.spot || []; drawRows(); }
       else if (m.t === 'toast') toast(m.text, m.color, m.key);
       else if (m.t === 'react') float(m.e);
       else if (m.t === 'beep') host.beep(...m.a);
@@ -335,7 +339,12 @@ function hear(who, m) {
   const say = text => toast(`${who.name} ${text}`, who.color);
   wakeUp();
   switch (m.t) {
-    case 'spk': if (who.id !== sound) return; if (m.over) { toast(m.over === true ? 'Finished' : m.over, '#ff5d5d'); return next(true); } return deck.report(m);
+    case 'spot': {
+      if (!m.on) { if (spot !== who.id) return; spot = null; spotItems = []; if (deck.own) goHome(); } else { if (spot !== who.id) say('connected Spotify'); spot = who.id; if (Array.isArray(m.items)) spotItems = m.items.slice(0, 41).map(valid).filter(i => i?.k === 'sp'); }
+      if (layer === 'home') drawRows(); return push();
+    }
+    case 'spk': if (who.id !== (deck.own ? spot : sound)) return; if (deck.own && m.t2 !== now?.id) return;
+      for (const k of ['s', 'art']) if (typeof m[k] !== 'string') delete m[k]; m.t = typeof m.title === 'string' ? m.title.slice(0, 160) : ''; m.s = (m.s || '').slice(0, 160); m.art = webURL(m.art); delete m.now; if (m.over) { toast(m.over === true ? 'Finished' : m.over, '#ff5d5d'); return next(true); } return deck.report(m);
     case 'key': return key(m.k, who);
     case 'g': return host.input(who, m);
     case 'react': return float(String(m.e).slice(0, 8));
@@ -353,7 +362,9 @@ function command({ c, v, to: m2 }, say) {
   if (c === 'toggle') { deck.toggle(); osd(); }
   else if (c === 'rel') { deck.seek(deck.pos + (+v || 0)); osd(); }
   else if (c === 'seek') { deck.seek(+v || 0); osd(); }
+  else if (c === 'mute' && deck.own) { deck.toggle(); osd(); }
   else if (c === 'mute') { deck.mute(deck.tapping ? false : !deck.muted); toast(deck.muted ? 'Muted' : 'Sound on'); }
+  else if (c === 'vol' && deck.own) deck.volume(deck.vol);
   else if (c === 'vol') { deck.volume(m2 != null ? +m2 || 0 : deck.vol + (+v || 0)); host.level(deck.vol); toast(`Volume ${deck.vol}%`, '#f4f4f5', 'vol'); push(); }
   else if (c === 'next') next(false);
   else if (c === 'stop') goHome();

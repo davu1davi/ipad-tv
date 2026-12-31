@@ -8,7 +8,7 @@ const match = ['https://raw.githack.com/davu1davi/ipad-tv/*', 'https://davu1davi
 writeFileSync(at('couch.user.js'), `// ==UserScript==
 // @name         Couch
 // @description  Lets the Couch phone remote control Netflix and other streaming sites in Safari on this iPad.
-// @version      1.1.0
+// @version      1.1.1
 ${match.map(m => `// @match        ${m}`).join('\n')}
 // @grant        GM.getValue
 // @grant        GM.setValue

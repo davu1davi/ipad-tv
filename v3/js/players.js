@@ -37,23 +37,31 @@ export class Deck {
   get hushed() { return this.muted || this.silent; }
   hush(on) { // hand the sound to another device, or take it back
     if (this.silent === on) return; this.silent = on;
+    if (this.own) return this.on.change();
     if (AWAY.includes(this.kind)) { const it = this.item; this.load(it); this.on.reload?.(it); return; }
     if (on && this.tapping) { this.tapping = false; this.on.tap(false); this.play(); }
     this.applyMute(); this.on.change();
   }
+  cover({ t, s, art }) { // the big sleeve and title on the screens
+    const img = $('#spbox img'), b = document.createElement('h1'), p = document.createElement('p'); b.textContent = t; p.textContent = s || '';
+    img.hidden = !art; if (art && img.src !== art) img.src = art; $('#sphost').replaceChildren(b, p);
+  }
   report(m) { // news from the device that is really playing it
-    if (!this.away || Date.now() - (this.told || 0) < 2500) return;
+    if (!this.away) return;
+    if (this.kind === 'sp' && m.t && (m.t !== this.track?.t || m.s !== this.track?.s)) { this.track = { t: m.t, s: m.s, art: m.art }; this.cover({ ...this.track, art: m.art || this.item.art }); }
+    const fresh = Date.now() - (this.told || 0); // right after a button press, older news may still be on its way
+    if (!m.now && (this.own ? fresh < 500 && !!m.playing !== this.awOn : fresh < 2500)) return this.on.change();
     this.awOn = !!m.playing; this.awPos = +m.pos || 0; this.awDur = +m.dur || 0; this.awAt = Date.now(); this.on.change();
   }
   changed(e) { if (e === 'playing') { this.started = true; clearTimeout(this.watch); } this.on.change(); }
   fail(why) { if (!this.item) return; const t = this.item.t; this.stop(); this.on.error(why || `${t} is not on air right now`); }
   async load(item) {
     this.stop(true);
-    const turn = this.turn = {}; this.item = item; this.started = false; this.kind = item.k; this.away = this.silent && AWAY.includes(item.k);
+    const turn = this.turn = {}; this.item = item; this.started = false; this.kind = item.k; this.own = item.k === 'sp' && !!this.app; this.track = null; this.away = this.own || this.silent && AWAY.includes(item.k); // app: someone's Spotify app plays it
     document.querySelectorAll('.surface').forEach(s => (s.hidden = true));
     if (this.away) { // nothing to load here: one device plays it, this one shows it
       this.awOn = this.started = true; this.awPos = this.awDur = 0; this.awAt = this.told = Date.now();
-      if (item.k === 'sp') { const box = $('#spbox'), img = box.querySelector('img'), b = document.createElement('h1'); box.hidden = false; box.style.setProperty('--c', item.c); img.hidden = !item.art; if (item.art) img.src = item.art; b.textContent = item.t; $('#sphost').replaceChildren(b); }
+      if (item.k === 'sp') { $('#spbox').hidden = false; $('#spbox').style.setProperty('--c', item.c); this.cover(item); }
       return this.on.change();
     }
     this.on.change();
@@ -220,7 +228,7 @@ export class Deck {
     const d = this.away ? this.awDur : this.ytUp ? this.yt.getDuration() : this.kind === 'tw' ? (this.item?.video ? this.tw?.getDuration?.() : 0) : this.kind === 'vimeo' ? this.vmDur : this.kind === 'sp' ? this.spDur : this.el?.duration;
     return Number.isFinite(d) ? d || 0 : 0; // 0 means live
   }
-  get title() { return (this.ytUp && this.started && this.yt.getVideoData?.()?.title) || this.item?.t || ''; }
+  get title() { return (this.away && this.track?.t) || (this.ytUp && this.started && this.yt.getVideoData?.()?.title) || this.item?.t || ''; }
   get date() { const d = this.hls ? this.hls.playingDate : this.el?.getStartDate?.(), t = d && d.getTime(); return t > 1e12 ? (this.hls ? t : t + this.el.currentTime * 1000) : 0; } // real-world time of a live picture
   get videoId() { return (this.ytUp && this.started && this.yt.getVideoData?.()?.video_id) || this.item?.v; }
   speed(r) { if (this.ytUp) this.yt.setPlaybackRate(r); else if (this.el && this.el.playbackRate !== r) this.el.playbackRate = r; }
@@ -257,6 +265,7 @@ export class Deck {
   }
   async volume(v) {
     this.vol = Math.max(0, Math.min(100, Math.round(v))); if (this.muted) this.mute(false);
+    if (this.own) { this.volNote = 'spot'; return this.on.change(); }
     if (!this.canVol) {
       if (this.gain) this.gain.gain.value = (this.vol / 100) ** 1.6;
       const turn = this.turn;

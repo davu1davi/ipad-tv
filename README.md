@@ -1,6 +1,6 @@
 # Couch
 
-Open it: https://raw.githack.com/davu1davi/ipad-tv/main/v3/index.html?tv
+Open it: https://davu1davi.github.io/ipad-tv/v3/index.html?tv
 
 An iPad becomes the TV. Phones become the remotes. No accounts and no server.
 
@@ -18,10 +18,12 @@ It is a static site: put the folder on any HTTPS host. The only build step is `n
 
 **Sound on a phone.** The phone plays the same item in step while the screens stay silent. Copy-protected sites such as Netflix can't be mirrored or moved to the phone.
 
+**Spotify.** `spotify.html` connects a person's own account (their own Client ID, PKCE, no secret). Tokens stay in that phone's browser. The phone starts and follows playback in the Spotify app (`v3/js/spotify.js`); the TV shows the song. `spotify.html` must keep its address, because it is registered with Spotify.
+
 **App control.** Streaming sites refuse to run inside another page. `helper/couch.user.js` runs in Safari through the free Userscripts extension. The TV goes to the real site, the helper takes over the phone link there, and Home comes back. It only acts on the sites in its list, only after Couch opened them, and never types passwords.
 
 **Weather.** Uses the iPad's location, rounded to about a kilometre, with Open-Meteo and BigDataCloud.
 
 **Adding things.** Channels, playlists and apps are plain lists in `v3/js/catalog.js`. Games live in `v3/games/`. After changing files, bump `CACHE` in `v3/sw.js`.
 
-**Releasing.** raw.githack.com keeps old copies of files for a while and can serve a mix. For a larger update, rename the folder (`v4/`), point the root pages at it, and nothing gets mixed.
+**Releasing.** GitHub Pages serves `main`. Bump `CACHE` in `v3/sw.js` with each change. Old raw.githack.com links forward to it.

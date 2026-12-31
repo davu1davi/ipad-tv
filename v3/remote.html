@@ -5,6 +5,16 @@
 <title>Couch remote</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no,interactive-widget=resizes-content">
 <meta name="theme-color" content="#09090b">
+<script>
+// Couch has its own address now. Take the TV code and names along.
+if (location.hostname === 'raw.githack.com') {
+  const keep = {}; for (const k of ['code', 'tv', 'name', 'id', 'mirror', 'screenId']) try { const v = JSON.parse(localStorage.getItem('couch.' + k)); if (v) keep[k] = v; } catch {}
+  location.replace('https://davu1davi.github.io/ipad-tv/v3/' + 'remote.html' + location.search + '#keep=' + encodeURIComponent(JSON.stringify(keep)));
+} else if (location.hash.startsWith('#keep=')) {
+  try { const keep = JSON.parse(decodeURIComponent(location.hash.slice(6))); for (const k of ['code', 'tv', 'name', 'id', 'mirror', 'screenId']) if (typeof keep[k] === 'string' && /^[\p{L}\p{N} ._'-]{1,24}$/u.test(keep[k]) && !localStorage.getItem('couch.' + k)) localStorage.setItem('couch.' + k, JSON.stringify(keep[k])); } catch {}
+  history.replaceState(null, '', location.pathname + location.search);
+}
+</script>
 <!-- No manifest here on purpose: "Add to Home Screen" then keeps this TV's code in the address. -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -37,6 +47,7 @@
     <div id="spbox" class="surface" hidden><img alt="" hidden><div id="sphost"></div></div>
     <i id="tune"></i>
   </section>
+  <section id="wake" hidden></section>
   <section id="tab-remote" class="tab">
     <div id="padwrap">
       <div id="dpad"><button data-k="up" aria-label="Up"></button><button data-k="right" aria-label="Right"></button><button data-k="down" aria-label="Down"></button><button data-k="left" aria-label="Left"></button><button data-k="ok" id="ok">OK</button></div>

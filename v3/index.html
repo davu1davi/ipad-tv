@@ -7,6 +7,16 @@
 <meta name="description" content="Turns an iPad into a TV that phones control.">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="theme-color" content="#09090b">
+<script>
+// Couch has its own address now. Take the TV code and names along.
+if (location.hostname === 'raw.githack.com') {
+  const keep = {}; for (const k of ['code', 'tv', 'name', 'id', 'mirror', 'screenId']) try { const v = JSON.parse(localStorage.getItem('couch.' + k)); if (v) keep[k] = v; } catch {}
+  location.replace('https://davu1davi.github.io/ipad-tv/v3/' + 'index.html' + location.search + '#keep=' + encodeURIComponent(JSON.stringify(keep)));
+} else if (location.hash.startsWith('#keep=')) {
+  try { const keep = JSON.parse(decodeURIComponent(location.hash.slice(6))); for (const k of ['code', 'tv', 'name', 'id', 'mirror', 'screenId']) if (typeof keep[k] === 'string' && /^[\p{L}\p{N} ._'-]{1,24}$/u.test(keep[k]) && !localStorage.getItem('couch.' + k)) localStorage.setItem('couch.' + k, JSON.stringify(keep[k])); } catch {}
+  history.replaceState(null, '', location.pathname + location.search);
+}
+</script>
 <!-- Deliberately not a standalone web app: the phone can only drive Netflix and the like inside Safari itself. -->
 <meta name="apple-mobile-web-app-title" content="Couch">
 <link rel="apple-touch-icon" href="icons/tv-180.png">
