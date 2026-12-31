@@ -43,6 +43,14 @@ export function icon(name, size = 24) {
   const p = document.createElementNS(s.namespaceURI, 'path'); p.setAttribute('d', paths[name]); p.setAttribute('fill', 'currentColor'); p.setAttribute('fill-rule', 'evenodd');
   s.append(p); return s;
 }
+// A code to scan, drawn as one shape. QR is the library from vendor/qr.mjs.
+export function drawQR(QR, text) {
+  const q = QR(0, 'M'); q.addData(text); q.make(); const n = q.getModuleCount(); let d = '';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`;
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS(s.namespaceURI, 'path');
+  for (const [k, v] of [['viewBox', `0 0 ${n} ${n}`], ['class', 'qr'], ['shape-rendering', 'crispEdges'], ['role', 'img'], ['aria-label', 'Code to connect a phone']]) s.setAttribute(k, v);
+  p.setAttribute('d', d); s.append(p); return s;
+}
 export const store = {
   get(k, d) { try { const v = localStorage.getItem('couch.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('couch.' + k, JSON.stringify(v)); } catch {} },

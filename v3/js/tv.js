@@ -1,4 +1,4 @@
-import { $, h, icon, store, clock, dark, webURL, PLAYER_COLORS } from './ui.js';
+import { $, h, icon, store, clock, dark, webURL, PLAYER_COLORS, drawQR } from './ui.js';
 import { SHELVES, find, parseM3U } from './catalog.js';
 import { LOGOS } from './logos.js';
 import { TvLink, RemoteLink, rid, cleanCode } from './link.js';
@@ -102,15 +102,8 @@ function shine(c) { // two layers of light that fade into each other
   const g = $('#glow').children; if (g[lamp].dataset.c === c) return;
   lamp = 1 - lamp; g[lamp].dataset.c = c; g[lamp].style.setProperty('--c', c); g[lamp].classList.add('on'); g[1 - lamp].classList.remove('on');
 }
-function qr() {
-  const q = QR(0, 'M'); q.addData(`${remoteURL()}?tv=${code}`); q.make();
-  const n = q.getModuleCount(); let d = '';
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`;
-  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  s.setAttribute('viewBox', `0 0 ${n} ${n}`); s.setAttribute('class', 'qr'); s.setAttribute('shape-rendering', 'crispEdges'); s.setAttribute('role', 'img'); s.setAttribute('aria-label', 'Code to connect a phone');
-  const p = document.createElementNS(s.namespaceURI, 'path'); p.setAttribute('d', d); s.append(p); return s;
-}
-function drawWho() { $('#who').replaceChildren(...[...people.values()].filter(p => p.here).map(p => h('span.chip', { style: { '--c': p.color } }, p.name))); hero(); }
+const qr = () => drawQR(QR, `${remoteURL()}?tv=${code}`);
+function drawWho() { $('#who').replaceChildren(...[...people.values()].filter(p => p.here).map(p => h('span.chip', { style: { '--c': p.color } }, p.name)), anyone() ? h('button.addone', { onclick: () => (MIRROR ? 0 : showPair()) }, icon('plus', 18), 'Add a phone ', h('b', {}, code)) : ''); hero(); }
 
 // ---------- opening things ----------
 function valid(it) { // items can come from a phone: only accept what we understand
@@ -180,8 +173,8 @@ function launch(item) {
     setTimeout(() => dispatchEvent(new Event('couch-go')), 250);
     return;
   }
-  el.replaceChildren(h('h1', {}, item.t), h('p', {}, `This opens ${item.t} outside Couch, where the phone can't reach it. Set up phone control once and the phone can drive it, and Home brings you back.`),
-    h('a.go', { href: url, target: '_blank', rel: 'noopener' }, `Open ${item.t}`), h('a.alt', { href: 'setup.html' }, 'Set up phone control'), h('button.x', { 'aria-label': 'Close', onclick: () => { closeOver(); push(); } }, icon('x', 26)));
+  el.replaceChildren(h('h1', {}, item.t), h('p', {}, `To use ${item.t} right here, with the phone in control and Home to come back, do the one-time setup on this iPad. It takes about 3 minutes and covers every app.`),
+    h('a.go', { href: 'setup.html' }, 'Set it up'), h('a.alt', { href: url, target: '_blank', rel: 'noopener' }, `Open ${item.t} without the phone`), h('button.x', { 'aria-label': 'Close', onclick: () => { closeOver(); push(); } }, icon('x', 26)));
   push();
 }
 function showPair() {

@@ -1,4 +1,5 @@
-import { $, h, icon, store, clock, dark, webURL } from './ui.js';
+import { $, h, icon, store, clock, dark, webURL, drawQR } from './ui.js';
+import QR from '../vendor/qr.mjs';
 import { ROWS, SHELVES, find, movies, youtube, fromLink } from './catalog.js';
 import { LOGOS } from './logos.js';
 import { Deck } from './players.js';
@@ -29,7 +30,7 @@ function connect() {
   link?.close(); state = null;
   // Keep the code in the address, so a home screen icon opens straight into this TV.
   const u = new URL(location.href); u.searchParams.set('tv', code); history.replaceState(null, '', u); store.set('tv', code);
-  $('#join').hidden = true; $('#app').hidden = false; $('#me').textContent = name; status('connecting');
+  $('#join').hidden = true; $('#app').hidden = false; $('#me').replaceChildren(h('span', {}, name)); status('connecting');
   const l = link = new RemoteLink(code, id, { name }, { state: s => link === l && status(s), message: m => link === l && hear(m), rtt: () => {} });
 }
 let lostTimer;
@@ -249,7 +250,7 @@ function drawMore() {
   const field = (ph, val, k, done) => { const i = h('input', { placeholder: ph, value: val || '', autocomplete: 'off', 'aria-label': ph }); return h('form.with', { onsubmit: e => { e.preventDefault(); i.blur(); done ? done(i) : (set(k, i.value.trim()), note('Saved')); } }, i, h('button.soft', {}, 'Save')); };
   const pick = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { if (pick.files[0]) sendPhoto(pick.files[0]); pick.value = ''; } });
   $('#tab-more').replaceChildren(...[
-    h('div.duo', {}, h('button.soft', { onclick: () => pick.click() }, icon('photo', 22), 'Send a photo'), h('button.soft', { onclick: () => cmd('pair') }, icon('plus', 20), 'Add a phone')), pick,
+    h('div.duo', {}, h('button.soft', { onclick: () => pick.click() }, icon('photo', 22), 'Send a photo'), h('button.soft', { onclick: addPhone }, icon('plus', 20), 'Add a phone')), pick,
     h('h3', {}, 'Spotify'), ...(spotify.connected() ? [h('p', {}, 'Connected. Your playlists are under Watch and on the TV. Music plays through the Spotify app on your phone, even with the screen off.'), h('div.duo', {}, h('button.soft', { onclick: chooseDevice }, 'Choose where'), h('button.soft', { onclick: () => { forgetSpotify(); note('Spotify disconnected'); } }, 'Disconnect')), h('div', { id: 'spdev' })]
       : [h('p', {}, 'Bring your own playlists and liked songs, and play whole songs. Needs Premium and a one-time setup.'), h('a.soft', { href: '../spotify.html' + (store.get('spId', '') ? '?go' : '') }, 'Connect Spotify')]),
     h('h3', {}, 'Where the sound comes out'), seg([[s.tvName || 'TV', 'tv'], ['This phone', id], ...(s.screens || []).map(x => [x.name, x.id])], s.sound || 'tv', v => { if (v === id) listen(true); else { ears = false; stopEars(); set('sound', v); } }), h('p', {}, 'Netflix, Disney+ and other copy-protected apps always sound on the iPad. For those, connect the iPad to the car by Bluetooth.'),
@@ -264,6 +265,14 @@ function drawMore() {
     h('h3', {}, 'Phones connected'), h('p', {}, (s.people || []).map(p => p.name).join(', ') || 'None yet'),
     h('button.soft', { onclick: () => { link?.close(); link = null; $('#app').hidden = true; $('#join').hidden = false; $('#join h1').textContent = 'Connect to your TV'; } }, 'Change name or TV')].flat().filter(Boolean));
 }
+// This phone can show the code itself, so nobody has to look for it on the TV.
+function addPhone() {
+  buzz(); const u = new URL('remote.html', location.href); u.search = '?tv=' + code; u.hash = '';
+  const box = $('#addone'); box.hidden = false;
+  box.replaceChildren(h('button.x', { 'aria-label': 'Close', onclick: () => (box.hidden = true) }, icon('x', 24)), h('h1', {}, 'Add a phone'), h('p', {}, "Point the other phone's camera at this."), drawQR(QR, u.href), h('p', {}, 'Or open Couch there and type'), h('b.code', {}, code),
+    h('button.big', { onclick: async () => { try { if (navigator.share) return await navigator.share({ title: 'Couch remote', url: u.href }); } catch (e) { if (e.name === 'AbortError') return; } try { await navigator.clipboard.writeText(u.href); note('Link copied'); } catch { note('Type ' + code + ' on the other phone'); } } }, 'Send the link'));
+}
+$('#plus').append(icon('plus', 20)); $('#plus').onclick = addPhone;
 function nudgeSound(d) { buzz(); trim = Math.round(Math.max(-1.5, Math.min(1.5, trim + d)) * 100) / 100; store.set('trim', trim); drawMore(); }
 async function shareScreen() {
   const u = new URL('index.html', location.href); u.search = '?screen=' + code; u.hash = '';

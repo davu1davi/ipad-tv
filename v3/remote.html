@@ -37,7 +37,7 @@ if (location.hostname === 'raw.githack.com') {
 </form>
 
 <div id="app" hidden>
-  <header id="bar"><button id="me"></button><button id="ear"></button><span id="status"></span></header>
+  <header id="bar"><span id="me"></span><button id="plus" aria-label="Add a phone"></button><button id="ear"></button><span id="status"></span></header>
   <section id="speaker" hidden>
     <div id="radio" class="surface" hidden></div>
     <video id="vid" class="surface" playsinline webkit-playsinline hidden></video>
@@ -68,6 +68,7 @@ if (location.hostname === 'raw.githack.com') {
   <nav id="tabs"></nav>
 </div>
 <section id="sheet" hidden></section>
+<section id="addone" hidden></section>
 <section id="gamepad" hidden></section>
 <div id="note" role="status"></div>
 <script type="module" src="js/remote.js"></script>
