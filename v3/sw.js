@@ -1,5 +1,5 @@
 // Opens from the device's own copy straight away, then refreshes that copy quietly in the background.
-const CACHE = 'couchapp-7';
+const CACHE = 'couchapp-8';
 const FILES = ['index.html', 'remote.html', 'setup.html', 'css/base.css', 'css/tv.css', 'css/remote.css', 'js/ui.js', 'js/link.js', 'js/catalog.js', 'js/logos.js', 'js/sky.js', 'js/sync.js', 'js/spotify.js', 'js/players.js', 'js/tv.js', 'js/remote.js',
   'games/kit.js', 'games/hockey.js', 'games/trails.js', 'games/trailbots.js', 'games/tanks.js', 'games/quiz.js', 'games/sketch.js', 'games/scenes.js',
   'vendor/geist.woff2', 'vendor/qr.mjs', 'icons/tv-180.png', 'icons/remote-180.png', 'tv.webmanifest'];

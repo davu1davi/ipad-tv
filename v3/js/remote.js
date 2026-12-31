@@ -36,9 +36,9 @@ function connect() {
 let lostTimer;
 let away = ''; // the iPad went to a streaming site and waits for one tap there
 function status(s) {
-  if (s === 'moving' && state?.mark && state.item) away = state.item; // until the iPad speaks again
+  if (s === 'moving' && state?.item && (state.mark || !state.helper)) away = state.item; // until the iPad speaks again
   const [text, color] = { connecting: ['Looking for the TV', '#ffc53d'], relay: ['Connected', '#3dd68c'], direct: ['Connected', '#3dd68c'], moving: ['Switching', '#ffc53d'], lost: ['TV not answering', '#ff5d5d'] }[s];
-  $('#status').textContent = away ? 'Waiting' : text; drawAway(); $('#status').style.setProperty('--s', color);
+  $('#status').textContent = away ? (state?.mark ? 'Waiting' : 'On the iPad') : text; drawAway(); $('#status').style.setProperty('--s', color);
   clearTimeout(lostTimer); if (s === 'connecting') lostTimer = setTimeout(() => note('Is Couch open on the iPad? Check the code too.'), 12000);
   if (s === 'lost') { showPad(null); }
 }
@@ -55,7 +55,7 @@ function hear(m) {
 
 function drawAway() {
   const box = $('#away'), on = !!away; box.hidden = !on; if (!on) return;
-  box.replaceChildren(h('b', {}, `One tap on the iPad`), h('p', {}, `When ${away} is open, tap Couch in Safari's Favorites. Then this phone takes over.`));
+  box.replaceChildren(h('b', {}, state?.mark ? 'One tap on the iPad' : `${away} is on the iPad`), h('p', {}, state?.mark ? `When ${away} is open, tap Couch in Safari's Favorites. Then this phone takes over.` : `Use it by touch there. To come back, tap Safari's back arrow and this phone reconnects.`));
 }
 
 // ---------- this phone as the speaker ----------
@@ -192,7 +192,7 @@ const play = item => {
   if (item.id === 'app:YouTube') { go('search'); hints(); return $('#q').focus(); }
   if (item.id === 'app:Spotify' && library.length) { shelf = 'spot'; return go('watch'); }
   if (item.k === 'm3u') { send({ t: 'm3u', url: item.url }); return note('Adding those channels'); }
-  send({ t: 'play', item: slim(item) }); note(item.k !== 'app' ? `Playing ${item.t}` : item.go && !state?.helper ? `${item.t} is on the TV` : state?.helper ? `Opening ${item.t}` : `Tap the iPad to open ${item.t}`); if (item.k === 'app') go('remote');
+  send({ t: 'play', item: slim(item) }); note(item.k !== 'app' ? `Playing ${item.t}` : item.go && !state?.helper ? `${item.t} is on the TV` : state?.helper ? `Opening ${item.t}` : `Opening ${item.t}`); if (item.k === 'app') go('remote');
 };
 const slim = i => (find(i.id) || mine.some(m => m.id === i.id) ? { id: i.id } : i);
 const queue = item => { buzz(); send({ t: 'queue', item: slim(item) }); note(state?.now ? 'Added to up next' : `Playing ${item.t}`); };

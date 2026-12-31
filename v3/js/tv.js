@@ -173,18 +173,11 @@ function launch(item) {
     setTimeout(() => dispatchEvent(new Event('couch-go')), 250);
     return;
   }
-  if (store.get('mark', '') === code && !item.nomark) { // the Couch bookmark is on this iPad: go there in this same window
-    el.replaceChildren(h('h1', {}, item.t), h('p', {}, 'When it opens, tap ', h('b', {}, 'Couch'), " in Safari's Favorites. Then your phone is in control."));
-    try { sessionStorage.setItem('couch.on', 1); } catch {}
-    push(); link.all({ t: '$move' }); return setTimeout(() => { if (over === 'launch') location.href = url; }, 2200);
-  }
-  if (store.get('mark', '') === code) {
-    el.replaceChildren(h('h1', {}, item.t), h('p', {}, `${item.t} doesn't let the phone in, so use it by touch. Safari's back button returns here.`), h('a.go', { href: url }, `Open ${item.t}`), h('button.x', { 'aria-label': 'Close', onclick: () => { closeOver(); push(); } }, icon('x', 26)));
-    return push();
-  }
-  el.replaceChildren(h('h1', {}, item.t), h('p', {}, `To use ${item.t} right here, with the phone in control and Home to come back, do the one-time setup on this iPad. It takes about 3 minutes and covers every app.`),
-    h('a.go', { href: 'setup.html' }, 'Set it up'), h('a.alt', { href: url }, `Open ${item.t} without the phone`), h('button.x', { 'aria-label': 'Close', onclick: () => { closeOver(); push(); } }, icon('x', 26)));
-  push();
+  // Same window, no setup. With the Couch bookmark the phone can take over there; without it, touch works and Safari's back arrow returns.
+  const mark = store.get('mark', '') === code && !item.nomark;
+  el.replaceChildren(h('h1', {}, item.t), h('p', {}, ...(mark ? ['When it opens, tap ', h('b', {}, 'Couch'), " in Safari's Favorites. Then your phone is in control."] : ["Opening here. To come back to Couch, tap Safari's back arrow."])));
+  try { sessionStorage.setItem('couch.on', 1); } catch {}
+  push(); link.all({ t: '$move' }); setTimeout(() => { if (over === 'launch') location.href = url; }, 2200);
 }
 function showPair() {
   over = 'pair';
