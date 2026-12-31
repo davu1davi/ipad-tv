@@ -43,7 +43,7 @@ What is a group of lions called?|Pride|Pack|Herd|Troop
 How many bones does an adult human have?|206|186|226|256
 Which country is shaped like a boot?|Italy|Portugal|Greece|Croatia
 What does a barometer measure?|Air pressure|Temperature|Wind speed|Humidity`.split('\n').map(l => { const [q, ...a] = l.split('|'); return { q, a }; });
-const C = ['#ff5a3c', '#5bb8f2', '#ffb930', '#6fdcb8'], N = 8, TIME = 14;
+const C = ['#ff5d5d', '#4da3ff', '#ffc53d', '#3dd68c'], N = 8, TIME = 14;
 let used = [];
 export default function quiz(host) {
   let list, n, cur, phase, t, answers; const score = new Map();
@@ -65,16 +65,16 @@ export default function quiz(host) {
       const { W, H, g } = host; if (phase !== 'over') t -= dt;
       if (phase === 'ask' && (t <= 0 || (host.players.length && host.players.every(p => answers.has(p.id))))) reveal();
       if (phase === 'show' && t <= 0) return next();
-      host.clear('#0b2528');
+      host.clear('#0b0b0e');
       if (phase === 'over') {
-        host.text('Final scores', W / 2, 110, 52); board().slice(0, 6).forEach(({ p, s }, i) => { const y = 200 + i * 92; host.box(W / 2 - 380, y, 760, 76, 18, i ? '#123539' : p.color); host.text(p.name, W / 2 - 345, y + 39, 30, i ? '#fbeed3' : '#0b2528', 'left'); host.text(s, W / 2 + 345, y + 39, 30, i ? p.color : '#0b2528', 'right'); }); return;
+        host.text('Final scores', W / 2, 110, 52); board().slice(0, 6).forEach(({ p, s }, i) => { const y = 200 + i * 92; host.box(W / 2 - 380, y, 760, 76, 18, i ? '#1b1b20' : p.color); host.text(p.name, W / 2 - 345, y + 39, 30, i ? '#f4f4f5' : '#0b0b0e', 'left'); host.text(s, W / 2 + 345, y + 39, 30, i ? p.color : '#0b0b0e', 'right'); }); return;
       }
-      host.text(`${n + 1} of ${N}`, 96, 52, 22, '#a9bdb4', 'left', 'Figtree', 700);
-      g.fillStyle = '#24494d'; g.fillRect(0, 92, W, 12); if (phase === 'ask') { g.fillStyle = t < 4 ? '#ff5a3c' : '#ffb930'; g.fillRect(0, 92, W * t / TIME, 12); }
-      host.wrap(cur.q, W / 2, 104 + (H * .56 - 104) / 2, 46, W - 160, '#fbeed3');
+      host.text(`${n + 1} of ${N}`, 96, 52, 22, '#9a9aa3', 'left', 'Geist', 700);
+      g.fillStyle = '#303038'; g.fillRect(0, 92, W, 12); if (phase === 'ask') { g.fillStyle = t < 4 ? '#ff5d5d' : '#ffc53d'; g.fillRect(0, 92, W * t / TIME, 12); }
+      host.wrap(cur.q, W / 2, 104 + (H * .56 - 104) / 2, 46, W - 160, '#f4f4f5');
       const y0 = H * .56, bh = (H - y0 - 40 - 90) / 2;
-      cur.a.forEach((a, i) => { const x = 40 + (i % 2) * (W / 2 - 30), y = y0 + (i / 2 | 0) * (bh + 18), on = phase === 'ask' || a === cur.right; g.globalAlpha = on ? 1 : .22; host.box(x, y, W / 2 - 50, bh, 20, C[i]); host.wrap(a, x + (W / 2 - 50) / 2, y + bh / 2, 30, W / 2 - 100, '#0b2528'); g.globalAlpha = 1; });
-      let x = 40; for (const { p, s } of board()) { host.disc(x + 10, H - 40, 11, answers.has(p.id) ? p.color : '#24494d'); host.text(`${p.name} ${s}`, x + 30, H - 39, 22, '#fbeed3', 'left', 'Figtree', 700); x += 60 + g.measureText(`${p.name} ${s}`).width; }
+      cur.a.forEach((a, i) => { const x = 40 + (i % 2) * (W / 2 - 30), y = y0 + (i / 2 | 0) * (bh + 18), on = phase === 'ask' || a === cur.right; g.globalAlpha = on ? 1 : .22; host.box(x, y, W / 2 - 50, bh, 20, C[i]); host.wrap(a, x + (W / 2 - 50) / 2, y + bh / 2, 30, W / 2 - 100, '#0b0b0e'); g.globalAlpha = 1; });
+      let x = 40; for (const { p, s } of board()) { host.disc(x + 10, H - 40, 11, answers.has(p.id) ? p.color : '#303038'); host.text(`${p.name} ${s}`, x + 30, H - 39, 22, '#f4f4f5', 'left', 'Geist', 700); x += 60 + g.measureText(`${p.name} ${s}`).width; }
     },
     join(p) { if (phase === 'ask') ask(); else host.pad(p.id, { type: 'wait', title: 'Next question coming up' }); },
     input(p, m) {

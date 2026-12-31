@@ -45,10 +45,10 @@ export default function trails(host) {
   function paint(all) { // only the new squares are drawn, which keeps this very light
     const g = host.g;
     if (all) {
-      host.clear('#0b2528'); host.box(0, top, host.W, host.H - top, 0, '#081a1c');
-      g.fillStyle = '#123539'; for (let x = 0; x < host.W; x += S * 8) g.fillRect(x, top, 1, host.H); for (let y = top; y < host.H; y += S * 8) g.fillRect(0, y, host.W, 1);
+      host.clear('#0b0b0e'); host.box(0, top, host.W, host.H - top, 0, '#060608');
+      g.fillStyle = '#1b1b20'; for (let x = 0; x < host.W; x += S * 8) g.fillRect(x, top, 1, host.H); for (let y = top; y < host.H; y += S * 8) g.fillRect(0, y, host.W, 1);
       grid.forEach((v, i) => { if (v) { g.fillStyle = riders[v - 1].who.color; g.fillRect((i % cols) * S, (i / cols | 0) * S + top, S, S); } });
-      riders.forEach((r, i) => { const x = 96 + i * 290; host.disc(x + 8, 40, 11, r.who.color); host.text(r.who.name, x + 32, 41, 22, '#fbeed3', 'left'); for (let n = 0; n < WIN; n++) host.disc(x + 40 + g.measureText(r.who.name).width + 14 + n * 17, 41, 6, n < (score.get(r.who.id) || 0) ? r.who.color : '#24494d'); });
+      riders.forEach((r, i) => { const x = 96 + i * 290; host.disc(x + 8, 40, 11, r.who.color); host.text(r.who.name, x + 32, 41, 22, '#f4f4f5', 'left'); for (let n = 0; n < WIN; n++) host.disc(x + 40 + g.measureText(r.who.name).width + 14 + n * 17, 41, 6, n < (score.get(r.who.id) || 0) ? r.who.color : '#303038'); });
     }
     for (let i = 0; i < fresh.length; i += 3) { g.fillStyle = fresh[i + 2]; g.fillRect(fresh[i] * S, fresh[i + 1] * S + top, S, S); }
     fresh = [];
@@ -59,10 +59,10 @@ export default function trails(host) {
       if (phase === 'ready') {
         timer -= dt; paint(true);
         riders.forEach(r => { host.disc(r.x * S + 5, r.y * S + top + 5, 13, r.who.color); host.text(r.who.name, r.x * S, r.y * S + top - 32, 20, r.who.color); });
-        host.text(Math.ceil(timer / .7), host.W / 2, host.H / 2 + 30, 170, '#fbeed3');
+        host.text(Math.ceil(timer / .7), host.W / 2, host.H / 2 + 30, 170, '#f4f4f5');
         if (timer <= 0) { phase = 'go'; host.beep(880, .2, 'triangle', .14); paint(true); }
       } else if (phase === 'go') { acc += dt; while (acc > STEP && phase === 'go') { acc -= STEP; step(); } paint(false); if (sparks.length) { paint(true); fly(dt); } }
-      else { timer -= dt; paint(true); fly(dt); const w = riders.last; host.text(w ? (phase === 'over' ? `${w.who.name} wins the match` : `${w.who.name} survives`) : 'Nobody made it', host.W / 2, host.H / 2 + 30, 60, w ? w.who.color : '#fbeed3'); if (phase === 'won' && timer <= 0) round(); }
+      else { timer -= dt; paint(true); fly(dt); const w = riders.last; host.text(w ? (phase === 'over' ? `${w.who.name} wins the match` : `${w.who.name} survives`) : 'Nobody made it', host.W / 2, host.H / 2 + 30, 60, w ? w.who.color : '#f4f4f5'); if (phase === 'won' && timer <= 0) round(); }
       function fly(dt) { sparks = sparks.filter(s => (s.t -= dt) > 0); for (const s of sparks) { s.x += Math.cos(s.a) * s.v * dt; s.y += Math.sin(s.a) * s.v * dt; host.g.globalAlpha = s.t; host.disc(s.x, s.y, 6, s.c); } host.g.globalAlpha = 1; }
     },
     resize() { round(); }, 

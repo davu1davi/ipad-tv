@@ -1,8 +1,8 @@
 // Opens from the device's own copy straight away, then refreshes that copy quietly in the background.
-const CACHE = 'couch-v1';
-const FILES = ['index.html', 'remote.html', 'css/base.css', 'css/tv.css', 'css/remote.css', 'js/ui.js', 'js/link.js', 'js/catalog.js', 'js/players.js', 'js/tv.js', 'js/remote.js',
+const CACHE = 'couch-v2';
+const FILES = ['index.html', 'remote.html', 'setup.html', 'css/base.css', 'css/tv.css', 'css/remote.css', 'js/ui.js', 'js/link.js', 'js/catalog.js', 'js/logos.js', 'js/sky.js', 'js/players.js', 'js/tv.js', 'js/remote.js',
   'games/kit.js', 'games/hockey.js', 'games/trails.js', 'games/trailbots.js', 'games/tanks.js', 'games/quiz.js', 'games/sketch.js', 'games/scenes.js',
-  'vendor/unbounded.woff2', 'vendor/figtree.woff2', 'vendor/qr.mjs', 'icons/tv-180.png', 'icons/remote-180.png', 'tv.webmanifest'];
+  'vendor/geist.woff2', 'vendor/qr.mjs', 'icons/tv-180.png', 'icons/remote-180.png', 'tv.webmanifest'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('couch-') && k !== CACHE).map(k => caches.delete(k)))).then(() => clients.claim())));
 self.addEventListener('fetch', e => {

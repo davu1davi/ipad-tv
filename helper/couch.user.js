@@ -1,0 +1,489 @@
+// ==UserScript==
+// @name         Couch
+// @description  Lets the Couch phone remote control Netflix and other streaming sites in Safari on this iPad.
+// @version      1.0.0
+// @match        https://raw.githack.com/davu1davi/ipad-tv/*
+// @match        https://davu1davi.github.io/ipad-tv/*
+// @match        https://*.netflix.com/*
+// @match        https://*.youtube.com/*
+// @match        https://*.spotify.com/*
+// @match        https://*.disneyplus.com/*
+// @match        https://*.hulu.com/*
+// @match        https://*.primevideo.com/*
+// @match        https://*.hbomax.com/*
+// @match        https://*.max.com/*
+// @match        https://*.peacocktv.com/*
+// @match        https://*.paramountplus.com/*
+// @match        https://*.tubitv.com/*
+// @match        https://*.espn.com/*
+// @match        https://*.crunchyroll.com/*
+// @match        https://*.twitch.tv/*
+// @match        https://*.tiktok.com/*
+// @match        https://tv.apple.com/*
+// @match        https://www.amazon.com/gp/video/*
+// @grant        GM.getValue
+// @grant        GM.setValue
+// @inject-into  content
+// @run-at       document-end
+// @updateURL    https://raw.githubusercontent.com/davu1davi/ipad-tv/main/helper/couch.user.js
+// @downloadURL  https://raw.githubusercontent.com/davu1davi/ipad-tv/main/helper/couch.user.js
+// ==/UserScript==
+(() => {
+'use strict';
+// The link between the TV and its remotes.
+//
+// 1. Both sides meet on public MQTT brokers (plain WebSockets, no account).
+//    Everything sent there is AES-GCM encrypted with a key made from the TV code.
+// 2. They use that to set up a direct WebRTC channel, so presses go straight
+//    across the hotspot or Wi-Fi instead of out to the internet.
+// 3. If a direct channel cannot be made, the encrypted relay simply keeps working.
+
+const local = ['localhost', '127.0.0.1'].includes(location.hostname);
+const params = new URLSearchParams(location.search);
+const BROKERS = (local && params.get('broker')?.split(',')) || [
+  'wss://broker.emqx.io:8084/mqtt',
+  'wss://broker.hivemq.com:8884/mqtt',
+];
+const RELAY_ONLY = local && params.has('relay');
+const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
+const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+const now = () => Date.now();
+const enc = new TextEncoder(), dec = new TextDecoder();
+const rid = (n = 8) => [...crypto.getRandomValues(new Uint8Array(n))].map(b => LETTERS[b % 31]).join('');
+const cleanCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+
+async function keysFor(code) {
+  const raw = await crypto.subtle.importKey('raw', enc.encode(code), 'PBKDF2', false, ['deriveBits']);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('couch-tv-v1'), iterations: 120000 }, raw, 384));
+  return {
+    key: await crypto.subtle.importKey('raw', bits.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt']),
+    topic: 'couchtv1/' + [...bits.slice(32)].map(b => b.toString(16).padStart(2, '0')).join(''),
+  };
+}
+
+// ---- A very small MQTT 3.1.1 client: connect, subscribe, publish (QoS 0), ping. ----
+const str = s => { const b = enc.encode(s); return [b.length >> 8, b.length & 255, ...b]; };
+function packet(type, head, body = new Uint8Array(0)) {
+  let n = head.length + body.length; const len = [];
+  do { let d = n % 128; n = n >> 7; if (n) d |= 128; len.push(d); } while (n);
+  const out = new Uint8Array(1 + len.length + head.length + body.length);
+  out.set([type, ...len, ...head]); out.set(body, 1 + len.length + head.length);
+  return out;
+}
+class Broker {
+  constructor(url, topics, onmsg, onup) {
+    Object.assign(this, { url, topics, onmsg, onup, wait: 1000, up: false });
+    this.timer = setInterval(() => this.tick(), 20000);
+    this.open();
+  }
+  open() {
+    if (this.dead) return;
+    clearTimeout(this.again);
+    this.buf = new Uint8Array(0);
+    let ws;
+    try { ws = this.ws = new WebSocket(this.url, 'mqtt'); } catch { return this.retry(); }
+    ws.binaryType = 'arraybuffer';
+    this.heard = Date.now();
+    ws.onopen = () => ws.send(packet(0x10, [...str('MQTT'), 4, 2, 0, 60, ...str('ctv' + rid(14))]));
+    ws.onmessage = e => { if (ws === this.ws) this.read(new Uint8Array(e.data)); };
+    ws.onclose = () => { if (ws === this.ws) this.retry(); };
+  }
+  retry() {
+    this.up = false;
+    if (this.dead) return;
+    clearTimeout(this.again);
+    this.again = setTimeout(() => this.open(), this.wait);
+    this.wait = Math.min(this.wait * 1.8, 20000);
+  }
+  tick() {
+    if (this.ws?.readyState !== 1) return;
+    if (Date.now() - this.heard > 50000) return this.kick();
+    this.ws.send(packet(0xc0, []));
+  }
+  kick() { // drop whatever we have and reconnect now (after the phone was asleep)
+    const old = this.ws; this.ws = null; this.up = false; this.wait = 1000;
+    try { old?.close(); } catch {}
+    this.open();
+  }
+  read(chunk) {
+    this.heard = Date.now();
+    let b = chunk;
+    if (this.buf.length) { b = new Uint8Array(this.buf.length + chunk.length); b.set(this.buf); b.set(chunk, this.buf.length); }
+    let at = 0;
+    while (b.length - at >= 2) {
+      let len = 0, shift = 0, p = at + 1, more = true;
+      while (more && p < b.length) { len |= (b[p] & 127) << shift; shift += 7; more = b[p++] & 128; }
+      if (more || p + len > b.length) break;
+      const type = b[at] >> 4, body = b.subarray(p, p + len);
+      if (type === 2) {
+        if (body[1] !== 0) { this.ws.close(); return; }
+        this.wait = 1000;
+        this.ws.send(packet(0x82, [0, 1, ...this.topics.flatMap(t => [...str(t), 0])]));
+      } else if (type === 9) { this.up = true; this.onup(this); }
+      else if (type === 3) {
+        const n = (body[0] << 8) | body[1];
+        this.onmsg(body.slice(2 + n + ((b[at] & 6) ? 2 : 0)), this);
+      }
+      at = p + len;
+    }
+    this.buf = b.slice(at);
+  }
+  publish(topic, body) { if (this.up && this.ws.readyState === 1) this.ws.send(packet(0x30, str(topic), body)); }
+  close() { this.dead = true; clearInterval(this.timer); clearTimeout(this.again); try { this.ws?.close(); } catch {} }
+}
+
+// ---- Shared base ----
+class Link {
+  constructor(code, id) { this.code = code; this.id = id; this.seen = new Set(); this.outQ = this.inQ = Promise.resolve(); this.fastSeq = 0; }
+  async start(topics) {
+    const { key, topic } = await keysFor(this.code);
+    if (this.dead) return;
+    this.key = key; this.topic = topic;
+    this.brokers = (this.on?.brokers || BROKERS).map(u => new Broker(u, topics.map(t => `${topic}/${t}`), (d, b) => this.fromRelay(d, b), () => this.onRelayUp()));
+    this.wake = () => {
+      if (document.visibilityState !== 'visible') return;
+      for (const b of this.brokers) if (!b.up || Date.now() - b.heard > 25000) b.kick();
+      this.onWake?.();
+    };
+    document.addEventListener('visibilitychange', this.wake);
+    addEventListener('online', this.wake);
+  }
+  relay(to, msg, one) {
+    // Queued so that messages leave in the order they were sent.
+    this.outQ = this.outQ.then(async () => {
+      if (!this.key) return;
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const body = enc.encode(JSON.stringify({ i: rid(10), f: this.id, m: msg }));
+      const box = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, this.key, body));
+      const out = new Uint8Array(12 + box.length); out.set(iv); out.set(box, 12);
+      const use = one && this.good?.up ? [this.good] : this.brokers;
+      for (const b of use) b.publish(`${this.topic}/${to}`, out);
+    }).catch(() => {});
+  }
+  fromRelay(data, broker) {
+    this.inQ = this.inQ.then(async () => {
+      const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.slice(0, 12) }, this.key, data.slice(12));
+      const { i, f, m } = JSON.parse(dec.decode(plain));
+      this.good = broker;
+      if (this.seen.has(i)) return; // the same message also came through the other broker
+      this.seen.add(i);
+      if (this.seen.size > 600) this.seen = new Set([...this.seen].slice(-300));
+      this.receive(f, m, false);
+    }).catch(() => {}); // not ours, or damaged: ignore
+  }
+  close() {
+    this.dead = true; this.brokers?.forEach(b => b.close());
+    document.removeEventListener('visibilitychange', this.wake); removeEventListener('online', this.wake);
+    clearInterval(this.beat);
+  }
+}
+function wire(ch, got, change) {
+  ch.onmessage = e => { try { got(JSON.parse(e.data)); } catch (err) { console.error(err); } };
+  ch.onopen = ch.onclose = change;
+}
+
+// ---- The TV: talks to any number of remotes ----
+class TvLink extends Link {
+  constructor(code, on) {
+    super(code, 'tv'); this.on = on; this.peers = new Map();
+    this.start(['tv']);
+    this.beat = setInterval(() => {
+      for (const p of this.peers.values()) if (now() - p.last > (p.direct ? 9000 : 20000)) this.drop(p.id);
+    }, 2000);
+  }
+  onRelayUp() { this.relay('all', { t: '$up' }); }
+  onWake() { for (const p of this.peers.values()) p.last = Date.now(); this.relay('all', { t: '$up' }); }
+  receive(from, m, direct) {
+    let p = this.peers.get(from);
+    if (m.t === '$hi') {
+      const isNew = !p;
+      if (!p) this.peers.set(from, p = { id: from });
+      p.last = Date.now(); p.direct = false;
+      this.relay('p/' + from, { t: '$yo' });
+      if (m.s !== p.sess || now() - (p.asked || 0) > 4000) { p.sess = m.s; p.asked = now(); this.offer(p); }
+      if (isNew) this.on.join?.(p);
+      this.on.hello?.(p, m);
+      return;
+    }
+    if (!p) { this.relay('p/' + from, { t: '$up' }); return; }
+    p.last = Date.now();
+    if (m.t === '$ping') { p.direct = direct; this.send(from, { t: '$pong', n: m.n }); return; }
+    if (m.t === '$bye') return this.drop(from);
+    if (m.t === '$rtc') return this.offer(p);
+    if (m.t === '$sdp') { if (m.n === p.n) p.pc?.setRemoteDescription(m.d).then(() => { p.ready = true; p.ice.splice(0).forEach(c => p.pc.addIceCandidate(c).catch(() => {})); }).catch(() => {}); return; }
+    if (m.t === '$ice') { if (m.n === p.n) p.ready ? p.pc.addIceCandidate(m.c).catch(() => {}) : p.ice.push(m.c); return; }
+    if (m.t[0] === '$') return;
+    if (m.q) { if (m.q <= (p.q || 0)) return; p.q = m.q; }
+    this.on.message(p, m);
+  }
+  async offer(p) {
+    p.pc?.close(); p.q = 0;
+    if (RELAY_ONLY || this.on.relayOnly || !window.RTCPeerConnection) return;
+    const n = p.n = rid(6), pc = p.pc = new RTCPeerConnection({ iceServers: ICE });
+    p.ice = []; p.ready = false;
+    p.ch = pc.createDataChannel('main');
+    p.fast = pc.createDataChannel('fast', { ordered: false, maxRetransmits: 0 });
+    const got = m => { if (p.pc === pc) this.receive(p.id, m, true); };
+    wire(p.ch, got, () => { this.on.path?.(p); });
+    wire(p.fast, got, () => {});
+    pc.onicecandidate = e => e.candidate && this.relay('p/' + p.id, { t: '$ice', n, c: e.candidate.toJSON() });
+    try {
+      await pc.setLocalDescription(await pc.createOffer());
+      this.relay('p/' + p.id, { t: '$sdp', n, d: { type: 'offer', sdp: pc.localDescription.sdp } });
+    } catch {}
+  }
+  drop(id) { const p = this.peers.get(id); if (!p) return; this.peers.delete(id); p.pc?.close(); this.on.leave?.(p); }
+  send(id, m) {
+    const p = this.peers.get(id); if (!p) return;
+    // Answer on whichever path the phone last used.
+    if (p.direct && p.ch?.readyState === 'open') p.ch.send(JSON.stringify(m));
+    else this.relay('p/' + id, m);
+  }
+  all(m) { for (const id of this.peers.keys()) this.send(id, m); }
+}
+
+
+// ---- Couch helper: lets the phone remote drive the streaming sites, inside Safari on the iPad. ----
+const root = document.documentElement;
+const COUCH = /^(https:\/\/raw\.githack\.com\/davu1davi\/ipad-tv\/|https:\/\/davu1davi\.github\.io\/ipad-tv\/|http:\/\/localhost:\d+\/)/;
+const HOSTS = ['netflix.com', 'youtube.com', 'spotify.com', 'disneyplus.com', 'hulu.com', 'primevideo.com', 'amazon.com', 'hbomax.com', 'max.com', 'peacocktv.com', 'paramountplus.com', 'apple.com', 'tubitv.com', 'espn.com', 'crunchyroll.com', 'twitch.tv', 'tiktok.com'];
+const okHost = u => { try { const x = new URL(u); return (x.protocol === 'https:' && HOSTS.some(d => x.hostname === d || x.hostname.endsWith('.' + d))) || (x.hostname === 'localhost' && location.hostname === 'localhost'); } catch { return false; } };
+const load = async () => { try { return JSON.parse(await GM.getValue('session', 'null')); } catch { return null; } };
+const save = s => GM.setValue('session', JSON.stringify(s));
+
+
+// Volume for a page's own player. An iPad ignores the normal volume setting, so the sound goes through a control of ours.
+// Never on copy-protected players: those would simply fall silent.
+const OPEN = /(^|\.)(youtube\.com|twitch\.tv|tiktok\.com)$|^localhost$/;
+const mixer = (() => {
+  let ac; const mine = new WeakMap(), locked = new WeakSet();
+  for (const e of ['encrypted', 'webkitneedkey']) document.addEventListener(e, x => locked.add(x.target), true);
+  const ready = async () => {
+    try { navigator.audioSession.type = 'playback'; } catch {}
+    ac ||= new (window.AudioContext || window.webkitAudioContext)();
+    if (ac.state !== 'running') await Promise.race([ac.resume(), new Promise(r => setTimeout(r, 400))]).catch(() => {});
+    return ac.state === 'running';
+  };
+  addEventListener('pointerup', () => { if (OPEN.test(location.hostname)) ready(); }, true);
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && ac?.resume());
+  return async (el, v) => { // returns nothing when it worked, or why not
+    if (!el) return 'locked';
+    if (!mine.has(el)) {
+      const want = v / 100 === 1 ? .99 : v / 100; el.volume = want; if (Math.abs(el.volume - want) < .02 && !/novol/.test(location.search)) return; // not an iPad
+      if (!OPEN.test(location.hostname) || locked.has(el) || el.mediaKeys || el.webkitKeys || !(el.srcObject || /^(blob:|$)/.test(el.currentSrc) || el.currentSrc.startsWith(location.origin))) return 'locked';
+      if (!await ready()) return 'tap';
+      try { const g = ac.createGain(); ac.createMediaElementSource(el).connect(g).connect(ac.destination); mine.set(el, g); } catch { return 'locked'; }
+    }
+    if (ac.state !== 'running' && !await ready()) return 'tap';
+    mine.get(el).gain.value = (v / 100) ** 1.6;
+  };
+})();
+// Inside the YouTube or Twitch player on the Couch page: only listens for the volume.
+function onFrame() {
+  if (!OPEN.test(location.hostname)) return;
+  addEventListener('message', async e => {
+    if (e.data?.couch !== 'vol' || e.data.v == null || !/^(https:\/\/raw\.githack\.com|https:\/\/davu1davi\.github\.io|http:\/\/localhost:\d+)$/.test(e.origin)) return;
+    const v = [...document.querySelectorAll('video')].sort((a, b) => b.clientWidth - a.clientWidth)[0];
+    e.source.postMessage({ couch: 'vol', note: await mixer(v, Math.max(0, Math.min(100, +e.data.v || 0))) }, e.origin);
+  });
+}
+
+// On the Couch page itself: say we are here, carry a request over to the site, hand back what the phone asked for.
+function onCouch() {
+  root.dataset.couchHelper = '1';
+  addEventListener('couch-go', async () => {
+    let d; try { d = JSON.parse(root.dataset.couchGo); } catch { return; }
+    if (!okHost(d.url) || !COUCH.test(d.home)) return;
+    await save({ ...d, sid: rid(8), at: Date.now() });
+    location.href = d.url;
+  });
+  const ready = async () => {
+    const s = await load(); if (!s) return;
+    await save(null);
+    if (s.pending) { root.dataset.couchPending = JSON.stringify(s.pending); dispatchEvent(new Event('couch-pending')); }
+  };
+  root.dataset.couchReady ? ready() : addEventListener('couch-ready', ready, { once: true });
+}
+
+async function onSite() {
+  const s = await load(); if (!s?.code) return; // opened by hand, not from Couch: leave the page alone
+  let mineTab; try { mineTab = sessionStorage.getItem('couch.sid') === s.sid; } catch {}
+  if (!mineTab && Date.now() - s.at > 120000) return;
+  try { sessionStorage.setItem('couch.sid', s.sid); } catch {}
+  s.start ||= location.pathname;
+  const beat = () => { s.at = Date.now(); save(s); }; beat();
+  let gone = false; const timer = setInterval(() => !gone && document.visibilityState === 'visible' && beat(), 15000);
+
+  // ---------- what we draw: a ring around the choice, short messages, reactions ----------
+  const hostEl = document.createElement('div'); hostEl.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none';
+  const ui = hostEl.attachShadow({ mode: 'open' });
+  const css = document.createElement('style');
+  css.textContent = '#r{position:fixed;left:0;top:0;border-radius:10px;box-shadow:0 0 0 3px #fff,0 0 0 6px rgba(0,0,0,.55),0 0 34px rgba(255,255,255,.35);opacity:0;transition:transform .14s ease-out,width .14s,height .14s,opacity .2s}#r.on{opacity:1}#m{position:fixed;left:50%;top:24px;transform:translateX(-50%);padding:11px 20px;border-radius:22px;background:#f4f4f5;color:#09090b;font:550 17px system-ui,sans-serif;opacity:0;transition:opacity .2s;white-space:nowrap}#m.on{opacity:1}.f{position:fixed;bottom:-80px;font-size:60px;animation:f 3.2s ease-out forwards}@keyframes f{70%{opacity:1}to{transform:translateY(-88vh);opacity:0}}';
+  const ring = document.createElement('div'); ring.id = 'r'; const msg = document.createElement('div'); msg.id = 'm';
+  ui.append(css, ring, msg); (document.body || root).append(hostEl);
+  let msgTimer; const say = (t, ms = 2600) => { msg.textContent = t; msg.classList.add('on'); clearTimeout(msgTimer); if (ms) msgTimer = setTimeout(() => msg.classList.remove('on'), ms); };
+  const react = e => { const f = document.createElement('div'); f.className = 'f'; f.textContent = e; f.style.left = 8 + Math.random() * 80 + '%'; ui.append(f); setTimeout(() => f.remove(), 3300); };
+
+  // ---------- finding things on the page ----------
+  const deep = function* (node, sel) { // some players hide their buttons inside shadow roots
+    yield* node.querySelectorAll(sel);
+    for (const el of node.querySelectorAll('*')) if (el.shadowRoot && el !== hostEl) yield* deep(el.shadowRoot, sel);
+  };
+  const box = el => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height, x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+  const shown = el => { const r = box(el); if (r.w < 14 || r.h < 14) return false; const c = getComputedStyle(el); return c.visibility !== 'hidden' && c.display !== 'none' && c.pointerEvents !== 'none' && !el.disabled && el.getAttribute('aria-hidden') !== 'true'; };
+  const PICK = 'a[href],button,input:not([type=hidden]),textarea,select,summary,[role=button],[role=link],[role=menuitem],[role=menuitemradio],[role=tab],[role=option],[role=switch],[role=checkbox],[tabindex="0"]';
+  const choices = () => {
+    const H = innerHeight, all = [...deep(document, PICK)].filter(el => { const r = box(el); return r.t < H * 2 && r.t + r.h > -H && r.w < innerWidth * .98 && shown(el); });
+    const dialog = [...deep(document, '[role=dialog],[aria-modal=true],dialog[open]')].filter(shown).at(-1);
+    const inside = dialog && all.filter(el => dialog.contains(el));
+    return inside?.length ? inside : all.filter(el => !(all.includes(el.parentElement) && box(el.parentElement).w - box(el).w < 8));
+  };
+  const video = () => { let best = null, size = 0; for (const v of deep(document, 'video,audio')) { const r = box(v), n = r.w * r.h + (v.paused ? 0 : 1e4) + (v.duration ? 1 : 0); if (n > size) { best = v; size = n; } } return best; };
+  // A real show, not the silent trailer behind a browse page: go by the address first, then by length and sound.
+  const showing = () => /(^|\/)(watch|play|playback|player|shorts|live|video|videos|site-watch\.html)(\/|$)/i.test(location.pathname) && !/\/(home|browse|hub)(\/|$)/i.test(location.pathname);
+  const watching = v => {
+    if (!v || v.tagName !== 'VIDEO' || !(v.currentSrc || v.srcObject || v.duration)) return false;
+    const r = box(v), known = showing(); if (r.w < innerWidth * (known ? .4 : .8) || r.h < innerHeight * (known ? .25 : .45)) return false;
+    return known || (!v.muted && (v.duration > 600 || v.duration === Infinity));
+  };
+  const label = el => (el.getAttribute('aria-label') || el.dataset.uia || el.textContent || '').trim().slice(0, 60);
+  const button = re => [...deep(document, 'button,[role=button],a[href]')].find(el => re.test(label(el)) && shown(el));
+
+  // ---------- moving and pressing ----------
+  let at = null, browse = false, ringLoop;
+  const place = () => { if (!at?.isConnected) return ring.classList.remove('on'); const r = box(at); ring.style.transform = `translate(${r.l - 3}px,${r.t - 3}px)`; ring.style.width = r.w + 6 + 'px'; ring.style.height = r.h + 6 + 'px'; ring.classList.add('on'); };
+  const follow = () => { cancelAnimationFrame(ringLoop); const end = performance.now() + 900, go = () => { place(); if (performance.now() < end) ringLoop = requestAnimationFrame(go); }; go(); };
+  const mouse = (el, type, C = MouseEvent) => { const r = box(el); el.dispatchEvent(new C(type, { bubbles: true, cancelable: true, composed: true, clientX: r.x, clientY: r.y, pointerId: 1, isPrimary: true })); };
+  function choose(el) {
+    if (at?.isConnected) { mouse(at, 'mouseout'); mouse(at, 'mouseleave'); }
+    at = el; el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+    try { if (!/^(INPUT|TEXTAREA)$/.test(el.tagName)) el.focus({ preventScroll: true }); } catch {}
+    mouse(el, 'pointerover', PointerEvent); mouse(el, 'mouseover'); mouse(el, 'mousemove'); follow();
+  }
+  function move(dir) {
+    const list = choices(); if (!list.length) return scrollBy({ top: dir === 'down' ? innerHeight * .7 : dir === 'up' ? -innerHeight * .7 : 0, behavior: 'smooth' });
+    if (!at?.isConnected || !shown(at)) { // start with the first thing in the middle of the screen
+      const main = list.filter(el => { const r = box(el); return r.t >= 0 && r.t + r.h <= innerHeight; });
+      return choose((main.length ? main : list).sort((a, b) => { const p = box(a), q = box(b); return Math.hypot(p.x - innerWidth * .2, p.y - innerHeight * .45) - Math.hypot(q.x - innerWidth * .2, q.y - innerHeight * .45); })[0]);
+    }
+    const a = box(at), flat = dir === 'left' || dir === 'right', sign = dir === 'left' || dir === 'up' ? -1 : 1; let best, score = Infinity;
+    for (const el of list) {
+      if (el === at || at.contains(el) || el.contains(at)) continue;
+      const b = box(el), along = (flat ? b.x - a.x : b.y - a.y) * sign; if (along < 6) continue;
+      // gap across the direction of travel: zero when the two overlap
+      const cross = flat ? Math.max(0, Math.max(a.t, b.t) - Math.min(a.t + a.h, b.t + b.h)) : Math.max(0, Math.max(a.l, b.l) - Math.min(a.l + a.w, b.l + b.w));
+      const off = flat ? Math.abs(b.y - a.y) : Math.abs(b.l - a.l), n = along + cross * (flat ? 9 : 2.5) + off * (flat ? .3 : .15);
+      if (flat && cross > a.h) continue;
+      if (n < score) { score = n; best = el; }
+    }
+    if (best) choose(best); else if (!flat) scrollBy({ top: sign * innerHeight * .7, behavior: 'smooth' });
+  }
+  function press(el) {
+    if (/^(INPUT|TEXTAREA)$/.test(el.tagName)) { el.focus(); return push(); }
+    mouse(el, 'pointerdown', PointerEvent); mouse(el, 'mousedown'); mouse(el, 'pointerup', PointerEvent); mouse(el, 'mouseup'); el.click();
+    setTimeout(settle, 900); setTimeout(settle, 3000);
+  }
+  // Safari lets a page make sound only after one touch. If a video was refused, say so once, plainly.
+  let touched = false, wanted = false;
+  addEventListener('pointerup', () => { touched = true; msg.classList.remove('on'); const v = video(); if (watching(v)) { if (v.paused && wanted) v.play().catch(() => {}); try { (root.requestFullscreen || root.webkitRequestFullscreen)?.call(root)?.catch?.(() => {}); } catch {} } wanted = false; push(); }, true);
+  function settle() { const v = video(); if (watching(v) && v.paused && !touched) start(v); push(); }
+  function start(v) { v.play().then(() => { wanted = false; push(); }, e => { if (e.name === 'NotAllowedError') { wanted = true; say('Tap the iPad once to start. The phone does the rest.', 9000); push(); } }); }
+
+  for (const ms of [1500, 4000]) setTimeout(() => {
+    settle(); // the page we just arrived on may be a show that Safari held back
+    if (/(^|\.)youtube\.com$/.test(location.hostname) && !document.querySelector('ytd-watch-flexy[theater]')) document.querySelector('.ytp-size-button')?.click(); // the big layout
+  }, ms);
+
+  // ---------- playback ----------
+  const netflix = /(^|\.)netflix\.com$/.test(location.hostname);
+  function jump(v, by) {
+    if (netflix) { // Netflix only accepts its own buttons
+      wiggle(); const again = Math.max(1, Math.round(Math.abs(by) / 10)), re = by < 0 ? '[data-uia="control-back10"]' : '[data-uia="control-forward10"]';
+      setTimeout(() => { const b = document.querySelector(re); for (let i = 0; b && i < again; i++) b.click(); }, 120); return;
+    }
+    const n = by < 0 ? button(/(rewind|back|skip back).{0,12}10|10.{0,10}(back|rewind)/i) : button(/(forward|ahead).{0,12}10|10.{0,10}forward/i);
+    if (n && Math.abs(by) === 10) n.click(); else if (isFinite(v.duration)) v.currentTime = Math.max(0, Math.min(v.duration - 1, v.currentTime + by));
+  }
+  const wiggle = () => { const v = video(); if (v) for (const el of [v, v.parentElement]) if (el) { mouse(el, 'pointermove', PointerEvent); mouse(el, 'mousemove'); } };
+  const toggle = () => { const v = video(); if (!v) return; v.paused ? start(v) : v.pause(); setTimeout(push, 200); };
+  const SKIP = /^(skip (intro|recap|credits|ad|ads)|skip|next episode|continue watching|keep watching|play next.*)$/i;
+
+  async function leave(pending) { if (gone) return; gone = true; clearInterval(timer); link.all({ t: '$move' }); try { sessionStorage.removeItem('couch.sid'); } catch {} await save({ pending, at: Date.now() }); setTimeout(() => { location.href = COUCH.test(s.home) ? s.home : 'https://raw.githack.com/davu1davi/ipad-tv/main/index.html?tv'; }, 80); }
+  function back() {
+    if (browse && watching(video())) { browse = false; at = null; ring.classList.remove('on'); return; }
+    if (location.pathname === s.start) return leave();
+    at = null; ring.classList.remove('on'); history.back(); setTimeout(push, 800);
+  }
+  function key(k) {
+    if (k === 'home') return leave();
+    if (k === 'back') return back();
+    const v = video();
+    if (watching(v) && !browse) {
+      if (k === 'ok') { const b = button(SKIP); return b ? press(b) : toggle(); }
+      if (k === 'left' || k === 'right') return jump(v, k === 'left' ? -10 : 10);
+      browse = true; wiggle(); setTimeout(() => { at = null; move('down'); }, 250); return; // up or down: reach the player's own buttons
+    }
+    if (browse) wiggle();
+    if (k === 'ok') return at?.isConnected ? press(at) : move('down');
+    move(k);
+  }
+  let vol = 100, volNote;
+  function command(m) {
+    const v = video();
+    if (m.c === 'toggle') toggle();
+    else if (m.c === 'rel' && v) jump(v, +m.v || 0);
+    else if (m.c === 'seek' && v && !netflix && isFinite(v.duration)) v.currentTime = Math.max(0, Math.min(v.duration - 1, +m.v || 0));
+    else if (m.c === 'mute' && v) v.muted = !v.muted;
+    else if (m.c === 'vol') { vol = Math.max(0, Math.min(100, m.to != null ? +m.to || 0 : vol + (+m.v || 0))); heard = v; mixer(v, vol).then(n => { volNote = n; if (!n) say(`Volume ${vol}%`, 1200); push(); }); }
+    else if (m.c === 'next') { const b = (wiggle(), document.querySelector('[data-uia="control-next"]') || button(/^(next|next episode|next video|skip (intro|recap|credits))\b/i)); b ? press(b) : say('No next episode here'); }
+    else if (m.c === 'stop') return leave();
+    setTimeout(push, 250);
+  }
+  // Typing from the phone, for search boxes. Passwords are left to the iPad's own keyboard on purpose.
+  const field = () => { let el = document.activeElement; while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement; return el && /^(INPUT|TEXTAREA)$/.test(el.tagName) ? el : null; };
+  const typable = () => { const el = field(); return el && !/^(password|email|tel|checkbox|radio|range|submit|button)$/.test(el.type) ? el : null; };
+  function type(m) {
+    const el = typable(); if (!el) return;
+    Object.getOwnPropertyDescriptor(el.tagName === 'INPUT' ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype, 'value').set.call(el, String(m.v || '').slice(0, 120));
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+    if (m.done) { for (const t of ['keydown', 'keypress', 'keyup']) el.dispatchEvent(new KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, composed: true })); if (/youtube|tiktok|twitch/.test(location.hostname)) el.form?.requestSubmit?.(); el.blur(); at = null; setTimeout(push, 300); }
+  }
+
+  // ---------- the same link the TV uses ----------
+  const COLORS = ['#ff5d5d', '#4da3ff', '#ffc53d', '#3dd68c', '#f076c0', '#a78bfa', '#5ad7d7', '#f4f4f5'];
+  const people = new Map((s.people || []).map(p => [p.id, p])), here = new Set();
+  const title = () => { let t; try { t = navigator.mediaSession?.metadata?.title; } catch {} t ||= document.title.replace(/\s*[|•–-]\s*(Netflix|YouTube|Disney\+|Hulu|Prime Video|HBO Max|Max|Peacock|Paramount\+|Apple TV|Tubi|ESPN|Crunchyroll|Twitch|Spotify|TikTok).*$/i, '').trim(); return t && t !== s.name ? t.slice(0, 120) : s.name; };
+  function state() {
+    const v = video(), on = v && (watching(v) || v.tagName === 'AUDIO' || !v.paused) && !(v.muted && !watching(v)), n = x => (isFinite(x) ? x || 0 : 0), pw = field();
+    return { t: 'state', layer: 'ext', ext: s.name, now: { id: 'ext:' + s.name, k: 'ext', t: on ? title() : s.name, s: s.name, c: s.c, playing: !!on && !v.paused, pos: on ? n(v.currentTime) : 0, dur: on ? n(v.duration) : 0, seek: !netflix },
+      typing: typable() ? { v: typable().value, ph: typable().placeholder || 'Type here' } : undefined, secret: pw && !typable() && /^(password|email|tel)$/.test(pw.type) || undefined, tap: wanted || undefined,
+      helper: true, saver: s.saver, city: s.city, key: s.key, muted: !!v?.muted, vol, volNote, queue: [], people: [...here].map(id => people.get(id)) };
+  }
+  let last = '', heard = null; // the last player we set the volume on
+  const push = () => { const m = state(); last = JSON.stringify([m.now.t, m.now.playing, m.typing?.ph, m.secret, m.tap, m.now.dur | 0]); link.all(m); };
+  const link = new TvLink(s.code, {
+    brokers: location.hostname === 'localhost' ? s.brokers : undefined, relayOnly: location.hostname === 'localhost' && !!s.brokers,
+    hello(p, m) {
+      let who = people.get(p.id); if (!who) people.set(p.id, who = { id: p.id, color: COLORS.find(c => ![...people.values()].some(x => x.color === c)) || COLORS[0] });
+      who.name = String(m.name || 'Phone').slice(0, 14); here.add(p.id);
+      link.send(p.id, { t: 'you', color: who.color, name: who.name }); link.send(p.id, { t: 'pad', pad: null }); link.send(p.id, state());
+    },
+    leave(p) { here.delete(p.id); },
+    message(p, m) {
+      if (gone) return;
+      if (m.t === 'key') key(m.k); else if (m.t === 'cmd') command(m); else if (m.t === 'type') type(m); else if (m.t === 'react') react(String(m.e).slice(0, 8));
+      else if (m.t === 'play' && m.item) leave(m.item);
+      else if (['queue', 'save', 'm3u', 'photo', 'set'].includes(m.t)) say('Press Home first, then do that');
+    },
+  });
+  setInterval(() => { const v = video(); if (vol < 100 && v && v !== heard) { heard = v; mixer(v, vol); } if (gone || !here.size) return; const m = state(), sig = JSON.stringify([m.now.t, m.now.playing, m.typing?.ph, m.secret, m.tap, m.now.dur | 0]); if (sig !== last) push(); }, 1000);
+  setInterval(() => { if (!gone && here.size) push(); }, 10000);
+  addEventListener('focusin', () => setTimeout(push, 50), true);
+  addEventListener('scroll', () => at && place(), true); addEventListener('resize', () => at && place());
+}
+
+if (window.top !== window) onFrame(); else if (COUCH.test(location.href) && !/^\/_t\//.test(location.pathname)) onCouch(); else onSite();
+
+})();

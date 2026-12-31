@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Set up phone control</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#09090b">
+<link rel="stylesheet" href="css/base.css">
+<style>
+html,body{overflow:auto;height:auto}
+main{max-width:720px;margin:0 auto;padding:calc(56px + var(--t)) 28px 80px}
+h1{font-size:clamp(38px,6.4vw,60px);letter-spacing:-.05em}
+main>p{font-size:19px;color:#c9c9cf;margin-top:16px;max-width:52ch}
+ol{list-style:none;padding:0;counter-reset:n;margin-top:44px;display:grid;gap:36px}
+li{counter-increment:n;display:grid;grid-template-columns:52px 1fr}
+li::before{content:counter(n);font-size:32px;font-weight:600;letter-spacing:-.04em;line-height:1.05;color:var(--dim)}
+h2{font-size:25px}li p{font-size:18px;color:#c9c9cf;margin-top:8px}li b{color:var(--ink);font-weight:550}
+a.go{display:inline-block;margin-top:16px;padding:14px 24px;border-radius:28px;background:var(--ink);color:#09090b;font-weight:600;font-size:18px;text-decoration:none}
+#done{margin-top:32px;padding:20px 24px;border-radius:20px;background:#3dd68c;color:#09090b;font-weight:550;font-size:19px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Let the phone drive Netflix</h1>
+  <p>Do this once, on the iPad, in Safari. Afterwards the phone opens and controls Netflix, Disney+, Hulu and the rest, and Home brings you back here.</p>
+  <p id="done" hidden>Phone control is on. You're all set.</p>
+  <ol>
+    <li><div><h2>Get Userscripts</h2><p>A free, open source Safari add-on from the App Store.</p><a class="go" href="https://apps.apple.com/us/app/userscripts/id1463298887">Open the App Store</a></div></li>
+    <li><div><h2>Turn it on</h2><p>Open <b>Settings</b>, then <b>Apps</b>, <b>Safari</b>, <b>Extensions</b>, <b>Userscripts</b>. Switch it on and set <b>All Websites</b> to <b>Allow</b>.</p></div></li>
+    <li><div><h2>Add Couch to it</h2><p>Open the page below. Then tap the <b>extensions button</b> in Safari's address bar, choose <b>Userscripts</b>, and tap <b>Install</b>.</p><a class="go" href="https://raw.githubusercontent.com/davu1davi/ipad-tv/main/helper/couch.user.js">Open the Couch add-on</a></div></li>
+    <li><div><h2>Come back to Couch</h2><p>Always open Couch in Safari. If you use a Home Screen icon, turn off <b>Open as Web App</b> when you add it.</p><a class="go" href="index.html?tv">Back to Couch</a></div></li>
+  </ol>
+  <p>Sign in to each app on the iPad the first time. Your passwords go only to the app itself.</p>
+</main>
+<script>
+const check = () => { if (document.documentElement.dataset.couchHelper) document.getElementById('done').hidden = false; };
+check(); setInterval(check, 1000);
+</script>
+</body>
+</html>

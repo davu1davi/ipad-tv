@@ -2,15 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Couch TV</title>
+<title>Couch</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="description" content="Turns an iPad into a TV that phones control.">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<meta name="theme-color" content="#0b2528">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Couch TV">
+<meta name="theme-color" content="#09090b">
+<!-- Deliberately not a standalone web app: the phone can only drive Netflix and the like inside Safari itself. -->
+<meta name="apple-mobile-web-app-title" content="Couch">
 <link rel="apple-touch-icon" href="icons/tv-180.png">
 <link rel="icon" href="icons/tv-180.png">
 <link rel="manifest" href="tv.webmanifest">
@@ -23,22 +21,25 @@ if (Math.min(screen.width, screen.height) < 600 && !/[?&]tv/.test(location.searc
 </head>
 <body>
 <main id="home">
+  <div id="glow"><i></i><i></i></div>
+  <canvas id="sky"></canvas>
   <header id="hero">
-    <div id="disc"><i></i><i></i><i></i><i></i><div id="face"></div></div>
-    <div id="top"><b id="time"></b><span id="weather"></span><span id="who"></span></div>
+    <div id="top"><span id="who"></span><span id="weather"></span><b id="time"></b></div>
     <div id="blurb"><h1 id="htitle"></h1><p id="hsub"></p></div>
+    <div id="face"></div>
   </header>
   <div id="rows"></div>
 </main>
 
 <section id="stage" hidden>
-  <div id="radio" class="surface" hidden><div class="record"><i></i><i></i><i></i><i></i><b></b></div><h1></h1><p></p></div>
+  <div id="radio" class="surface" hidden><div class="wave"></div><h1></h1><p></p></div>
   <video id="vid" class="surface" playsinline webkit-playsinline x-webkit-airplay="allow" hidden></video>
   <audio id="aud"></audio>
   <div id="ytbox" class="surface" hidden><div id="yt"></div></div>
   <div id="twbox" class="surface" hidden></div>
+  <div id="spbox" class="surface" hidden><img alt=""><div id="sphost"></div></div>
   <canvas id="cv" class="surface" hidden></canvas>
-  <div id="tune"><div class="bars"><i></i><i></i><i></i><i></i></div><h1></h1><p>Tuning in</p></div>
+  <div id="tune"><h1></h1><i></i></div>
   <div id="osd"><h2></h2><div id="bar"><i></i></div><p><span id="pos"></span><span id="dur"></span></p></div>
   <p id="tapnote" hidden>Tap the picture once to turn on the sound</p>
   <button id="leave" aria-label="Back to home"></button>
@@ -49,10 +50,7 @@ if (Math.min(screen.width, screen.height) < 600 && !/[?&]tv/.test(location.searc
 <div id="toasts" aria-live="polite"></div>
 <div id="floaters" aria-hidden="true"></div>
 
-<button id="power">
-  <div class="bars"><i></i><i></i><i></i><i></i></div>
-  <strong>Couch TV</strong><span>Tap to turn on</span>
-</button>
+<button id="power"><strong>Couch</strong><span>Tap to start</span></button>
 <script type="module" src="js/tv.js"></script>
 </body>
 </html>

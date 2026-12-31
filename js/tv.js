@@ -1,8 +1,10 @@
 import { $, h, icon, store, clock, dark, webURL, PLAYER_COLORS } from './ui.js';
-import { ROWS, find, parseM3U } from './catalog.js';
+import { SHELVES, find, parseM3U } from './catalog.js';
+import { LOGOS } from './logos.js';
 import { TvLink, rid, cleanCode } from './link.js';
 import { Deck } from './players.js';
 import { GameHost } from '../games/kit.js';
+import { follow, refresh, sky, WORDS, painter, moving } from './sky.js';
 import QR from '../vendor/qr.mjs';
 
 // ---------- things the TV remembers ----------
@@ -21,8 +23,8 @@ let sleepAt = 0, sleepTimer;
 const deck = new Deck({
   change: () => { paintDeck(); pushSoon(); },
   ended: () => next(true),
-  error: text => { toast(text, '#ff5a3c'); next(true); },
-  tap: on => { $('#tapnote').hidden = !on; if (on) $('#tune').classList.add('off'); },
+  error: text => { toast(text, '#ff5d5d'); next(true); },
+  tap: on => { $('#tapnote').hidden = !on; $('#tapnote').textContent = deck.kind === 'sp' ? 'Tap play on the iPad once' : 'Tap the picture once for sound'; if (on) $('#tune').classList.add('off'); },
 });
 deck.saver = settings.saver;
 const host = new GameHost($('#cv'), {
@@ -35,17 +37,17 @@ const host = new GameHost($('#cv'), {
 // ---------- home screen ----------
 let rows = [], at = { r: 0, c: 0 }; const memory = {};
 function shelf() {
-  const out = [];
-  if (mine.length) out.push({ id: 'mine', t: 'My list', items: mine });
-  if (recent.length) out.push({ id: 'recent', t: 'Watch again', items: recent });
-  const by = id => ROWS.find(r => r.id === id);
-  return [...out, ...['live', 'apps', 'games', 'youtube', 'movies', 'radio', 'twitch', 'scenes'].map(by)].filter(r => r.items.length);
+  const seen = recent.map(r => find(r.id) || r).filter(r => r.k !== 'app');
+  return [SHELVES[0], ...(mine.length ? [{ id: 'mine', t: 'My list', items: mine.map(m => find(m.id) || m) }] : []), ...(seen.length ? [{ id: 'recent', t: 'Recent', items: seen }] : []), ...SHELVES.slice(1)];
 }
+const mark = name => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS(s.namespaceURI, 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'mark'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', LOGOS[name]); p.setAttribute('fill', 'currentColor'); s.append(p); return s; };
+const SCENE = { outside: 'linear-gradient(#16245c,#80406a 60%,#f0905a)', newyear: 'radial-gradient(circle at 70% 30%,#d9a520,transparent 45%),#1c1730', fire: 'radial-gradient(90% 90% at 50% 110%,#ff8a1f,#8a2a08 45%,#160803)', rain: 'linear-gradient(#0c1c2b,#2e5a75)', clock: 'linear-gradient(120deg,#1b1b22,#3b3b48)', photos: 'linear-gradient(120deg,#3c2540,#7a4a63)' };
 function tile(item, r, c) {
-  const el = h('button.tile.k-' + item.k + (dark(item.c) ? '' : '.lit'), { style: { '--c': item.c }, tabIndex: -1, onclick: () => { focus(r, c); open(item); } });
-  if (item.art && webURL(item.art)) el.append(h('img', { src: item.art, alt: '', loading: 'lazy', decoding: 'async', onerror: e => e.target.remove() }));
-  el.append(h('b', {}, item.t));
-  return el;
+  const art = item.art && webURL(item.art), shape = item.round ? '.round' : item.square ? '.square' : art ? '.shot' : '';
+  const pic = h('span.pic', { style: item.k === 'scene' ? { '--sc': SCENE[item.g] } : {} });
+  if (item.logo) pic.append(mark(item.logo)); else if (item.k === 'game') pic.append(icon(item.g, 58)); else pic.append(h('span.word', {}, item.t));
+  if (art) pic.append(h('img', { src: art, alt: '', loading: 'lazy', decoding: 'async', onerror: e => e.target.remove() }));
+  return h('button.tile.k-' + item.k + shape + (dark(item.c) ? '' : '.lit'), { style: { '--c': item.c }, tabIndex: -1, 'aria-label': item.t, onclick: () => { focus(r, c); open(item); } }, pic, (art || item.k === 'game') && h('span.name', {}, item.t));
 }
 function drawRows() {
   const keep = rows[at.r]?.id;
@@ -71,18 +73,26 @@ const anyone = () => [...people.values()].some(p => p.here);
 function hero() {
   clearTimeout(heroTimer);
   const it = rows[at.r]?.items[at.c], face = $('#face');
+  if (it) shine(it.c);
   if (!anyone()) {
-    $('#htitle').textContent = 'Scan to add a remote';
-    $('#hsub').replaceChildren('Point a phone camera at the code. TV code ', h('b', {}, code));
+    $('#htitle').textContent = 'Scan to connect your phone';
+    $('#hsub').replaceChildren('Or type the code ', h('b', {}, code));
     if (!face.querySelector('.qr')) face.replaceChildren(qr());
     return;
   }
   if (!it) return;
-  $('#htitle').textContent = it.t; $('#hsub').textContent = it.s || '';
-  heroTimer = setTimeout(() => { // wait for the thumb to rest before redrawing the disc
-    if (it.art && webURL(it.art)) face.replaceChildren(h('img', { src: it.art, alt: '' }));
-    else face.replaceChildren(h('div.in' + (dark(it.c) ? '' : '.lit'), { style: { '--c': it.c } }, h('b', {}, it.t)));
-  }, 130);
+  $('#htitle').textContent = it.t; $('#hsub').textContent = (it.g === 'outside' && sky ? `${sky.place}, ${sky.temp}° and ${WORDS(sky.code, sky.day).toLowerCase()}` : it.s) || '';
+  heroTimer = setTimeout(() => { // wait for the thumb to rest before loading artwork
+    if (it.art && webURL(it.art)) face.replaceChildren(h('img' + (it.round ? '.round' : ''), { src: it.art, alt: '', onerror: e => e.target.remove() }));
+    else if (it.logo) face.replaceChildren(mark(it.logo));
+    else if (it.k === 'game') { const i = icon(it.g, 24); i.setAttribute('class', 'mark'); face.replaceChildren(i); }
+    else face.replaceChildren();
+  }, 110);
+}
+let lamp = 0;
+function shine(c) { // two layers of light that fade into each other
+  const g = $('#glow').children; if (g[lamp].dataset.c === c) return;
+  lamp = 1 - lamp; g[lamp].dataset.c = c; g[lamp].style.setProperty('--c', c); g[lamp].classList.add('on'); g[1 - lamp].classList.remove('on');
 }
 function qr() {
   const q = QR(0, 'M'); q.addData(`${remoteURL()}?tv=${code}`); q.make();
@@ -103,22 +113,23 @@ function valid(it) { // items can come from a phone: only accept what we underst
   const out = { id: s(it.id, 1200), k: s(it.k, 10), t: s(it.t, 120) || 'Untitled', s: s(it.s, 120), c: /^#[0-9a-f]{6}$/i.test(it.c) ? it.c : '#28415e', art: webURL(it.art) || undefined };
   const word = v => (/^[\w.-]{1,200}$/.test(v || '') ? v : undefined);
   if (['hls', 'file', 'radio', 'app'].includes(out.k)) { out.url = webURL(it.url); return out.id && out.url ? out : null; }
+  if (out.k === 'sp') { if (/^(track|album|playlist|artist|episode|show)\/\w{10,40}$/.test(it.uri)) out.uri = it.uri; return out.id && out.uri ? out : null; }
   if (['yt', 'ia', 'tw', 'vimeo'].includes(out.k)) { for (const k of ['v', 'list', 'ia', 'ch', 'video', 'h']) if (word(it[k])) out[k] = it[k]; return out.id && (out.v || out.list || out.ia || out.ch || out.video) ? out : null; }
   return null;
 }
 function open(item) {
   if (!item) return;
   closeOver();
-  if (item.k === 'app') { remember(item); return launch(item); }
+  if (item.k === 'app') return launch(item);
   now = item; show('stage'); host.stop();
   $('#stage').dataset.k = item.k;
   if (item.k === 'game' || item.k === 'scene') {
     deck.stop(); $('#tune').classList.add('off'); $('#osd').classList.remove('on');
     $('#cv').hidden = false;
-    host.start(item).catch(e => { console.error(e); toast('Could not load that. Check the connection.', '#ff5a3c'); goHome(); });
+    host.start(item).catch(e => { console.error(e); toast('Could not load that. Check the connection.', '#ff5d5d'); goHome(); });
   } else {
     remember(item);
-    $('#tune h1').textContent = item.t; $('#tune').classList.remove('off');
+    $('#tune h1').textContent = item.t; $('#tune').style.setProperty('--c', item.c); $('#tune').classList.remove('off');
     if (item.k === 'radio') { $('#radio h1').textContent = item.t; $('#radio p').textContent = item.s || ''; $('#radio').style.setProperty('--c', item.c); }
     deck.load(item);
     if (item.k === 'radio') $('#radio').hidden = false;
@@ -136,17 +147,27 @@ function goHome() {
   host.stop(); deck.stop(); now = null; closeOver(); show('home');
   link.all({ t: 'pad', pad: null }); drawRows(); push();
 }
-function show(l) { layer = l; $('#home').style.visibility = l === 'home' ? '' : 'hidden'; $('#stage').hidden = l !== 'stage'; }
+function show(l) { layer = l; $('#home').style.visibility = l === 'home' ? '' : 'hidden'; $('#stage').hidden = l !== 'stage'; veil(); }
 let over = null;
-function closeOver() { over = null; $('#launch').hidden = $('#pair').hidden = true; }
-// Netflix and friends do not allow being played inside another page, and iPadOS only
-// lets a finger open another app. So: the phone picks it, one tap on the TV opens it.
+function closeOver() { over = null; $('#launch').hidden = $('#pair').hidden = true; veil(); }
+// Netflix and friends refuse to run inside another page. With the Couch helper installed in Safari
+// (helper/couch.user.js) the TV simply goes there, the phone keeps control, and Home comes back.
+// Without it, iPadOS wants a finger to open another app, so we offer one big button.
+const helper = () => document.documentElement.dataset.couchHelper;
 function launch(item) {
+  if (item.go && !helper()) { goHome(); const r = rows.findIndex(x => x.id === item.go); if (r >= 0) focus(r, 0); return; }
   const el = $('#launch'), url = webURL(item.url); if (!url) return;
-  over = 'launch'; el.hidden = false; el.className = dark(item.c) ? '' : 'lit'; el.style.setProperty('--c', item.c);
-  el.replaceChildren(
-    h('a', { href: url, target: '_blank', rel: 'noopener' }, h('h1', {}, item.t), h('p', {}, 'Tap the screen once to open it.'), h('small', {}, `${item.t} takes over the screen, so the phones can't control it. Come back here when you're done and they reconnect by themselves.`)),
-    h('button', { 'aria-label': 'Close', onclick: () => { closeOver(); push(); } }, icon('x', 28)));
+  if (layer === 'stage') goHome();
+  over = 'launch'; el.hidden = false; el.style.setProperty('--c', item.c);
+  if (helper()) {
+    el.replaceChildren(h('h1', {}, item.t), h('p', {}, 'Opening. Your phone stays in control.'));
+    push(); link.all({ t: '$move' });
+    document.documentElement.dataset.couchGo = JSON.stringify({ code, url, name: item.t, c: item.c, home: location.href.split('#')[0], saver: settings.saver, city: settings.city, key: settings.ytKey, brokers: ['localhost'].includes(location.hostname) ? new URLSearchParams(location.search).get('broker')?.split(',') : undefined, people: [...people.values()].map(({ id, name, color }) => ({ id, name, color })) });
+    setTimeout(() => dispatchEvent(new Event('couch-go')), 250);
+    return;
+  }
+  el.replaceChildren(h('h1', {}, item.t), h('p', {}, `This opens ${item.t} outside Couch, where the phone can't reach it. Set up phone control once and the phone can drive it, and Home brings you back.`),
+    h('a.go', { href: url, target: '_blank', rel: 'noopener' }, `Open ${item.t}`), h('a.alt', { href: 'setup.html' }, 'Set up phone control'), h('button.x', { 'aria-label': 'Close', onclick: () => { closeOver(); push(); } }, icon('x', 26)));
   push();
 }
 function showPair() {
@@ -171,9 +192,9 @@ function paintDeck() {
 }
 setInterval(() => { deck.heard(); if ($('#osd').classList.contains('on')) paintDeck(); }, 500);
 
-function toast(text, color = '#5bb8f2') {
-  const el = h('div.toast', { style: { '--c': color } }, text);
-  const box = $('#toasts'); box.append(el); while (box.children.length > 3) box.firstChild.remove();
+function toast(text, color = '#9a9aa3', key) {
+  const box = $('#toasts'), el = h('div.toast', { style: { '--c': color }, 'data-key': key }, text);
+  if (key) { const old = box.querySelector(`[data-key=${key}]`); if (old) { el.style.animation = 'none'; old.remove(); } } box.append(el); while (box.children.length > 3) box.firstChild.remove();
   setTimeout(() => el.remove(), 3600);
 }
 function float(e) {
@@ -188,8 +209,8 @@ function state() {
   return {
     t: 'state', layer: over || layer, sleep: sleepAt, saver: settings.saver, city: settings.city, key: settings.ytKey,
     now: now && { id: now.id, k: now.k, t: d ? deck.title : now.t, s: now.s, c: now.c, playing: d ? deck.playing : true, pos: d ? deck.pos : 0, dur: d ? deck.dur : 0 },
-    item: over === 'launch' ? $('#launch h1')?.textContent : undefined,
-    muted: deck.muted, vol: deck.canVol ? deck.vol : null, tap: deck.tapping || undefined,
+    helper: !!helper(), item: over === 'launch' ? $('#launch h1')?.textContent : undefined,
+    muted: deck.muted, vol: deck.vol, volNote: deck.volNote || undefined, tap: deck.tapping || undefined,
     queue: queue.map(q => ({ id: q.id, t: q.t, c: q.c })), people: [...people.values()].filter(p => p.here).map(({ id, name, color }) => ({ id, name, color })),
   };
 }
@@ -231,15 +252,16 @@ function hear(who, m) {
     case 'photo': return photo(m, say);
   }
 }
-function command({ c, v }, say) {
+function command({ c, v, to: m2 }, say) {
   if (c === 'toggle') { deck.toggle(); osd(); }
   else if (c === 'rel') { deck.seek(deck.pos + (+v || 0)); osd(); }
   else if (c === 'seek') { deck.seek(+v || 0); osd(); }
   else if (c === 'mute') { deck.mute(deck.tapping ? false : !deck.muted); toast(deck.muted ? 'Muted' : 'Sound on'); }
-  else if (c === 'vol' && deck.canVol) { deck.volume(deck.vol + (+v || 0)); osd(); }
+  else if (c === 'vol') { deck.volume(m2 != null ? +m2 || 0 : deck.vol + (+v || 0)); host.level(deck.vol); toast(`Volume ${deck.vol}%`, '#f4f4f5', 'vol'); push(); }
   else if (c === 'next') next(false);
   else if (c === 'stop') goHome();
   else if (c === 'pair') showPair();
+  else if (c === 'setup') { goHome(); location.href = 'setup.html'; }
   else if (c === 'sleep') {
     clearTimeout(sleepTimer); v = Math.max(0, Math.min(600, +v || 0)); sleepAt = v ? Date.now() + v * 60000 : 0;
     if (v) sleepTimer = setTimeout(() => { sleepAt = 0; queue = []; open(find('scene:clock')); document.body.classList.add('asleep'); push(); }, v * 60000);
@@ -249,7 +271,7 @@ function command({ c, v }, say) {
 const wakeUp = () => document.body.classList.remove('asleep');
 function set(k, v, say) {
   if (k === 'saver') { settings.saver = deck.saver = !!v; if (deck.item) deck.fitYT(); say(v ? 'turned data saver on' : 'turned data saver off'); }
-  else if (k === 'city') { settings.city = String(v).slice(0, 60); store.set('sky', null); weather(); }
+  else if (k === 'city') { settings.city = String(v).slice(0, 60); skyFor(); }
   else if (k === 'ytKey') { settings.ytKey = String(v).trim().slice(0, 80); }
   else return;
   store.set('settings', settings); push();
@@ -258,10 +280,10 @@ async function addList(url, say) {
   if (!url) return;
   try {
     const items = parseM3U(await (await fetch(url)).text());
-    if (!items.length) return toast('No channels found in that list', '#ff5a3c');
+    if (!items.length) return toast('No channels found in that list', '#ff5d5d');
     const have = new Set(mine.map(m => m.id)); mine.push(...items.filter(i => !have.has(i.id))); mine.length = Math.min(mine.length, 200);
     store.set('mine', mine); say(`added ${items.length} channels`); if (layer === 'home') drawRows(); sendMine();
-  } catch { toast('That list could not be opened', '#ff5a3c'); }
+  } catch { toast('That list could not be opened', '#ff5d5d'); }
 }
 function photo(m, say) {
   const n = m.n | 0; if (n < 1 || n > 60 || typeof m.d !== 'string' || m.d.length > 20000) return;
@@ -291,7 +313,7 @@ function key(k, who) {
   if (k === 'ok') command({ c: 'toggle' });
   else if (k === 'left') command({ c: 'rel', v: -10 });
   else if (k === 'right') command({ c: 'rel', v: 10 });
-  else if (k === 'up' || k === 'down') deck.canVol ? command({ c: 'vol', v: k === 'up' ? 5 : -5 }) : osd();
+  else if (k === 'up' || k === 'down') command({ c: 'vol', v: k === 'up' ? 5 : -5 });
 }
 const KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', ' ': 'ok', Escape: 'back', Backspace: 'back' };
 addEventListener('keydown', e => { const k = KEYS[e.key]; if (!k || $('#power')) return; e.preventDefault(); wakeUp(); key(k, { id: 'tv', name: 'TV' }); });
@@ -301,30 +323,38 @@ $('#stage').addEventListener('click', e => { if (e.target.id !== 'leave') { wake
 // ---------- clock, weather, screen staying on ----------
 const tick = () => { $('#time').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
 tick(); setInterval(tick, 5000);
-const SKY = c => (c === 0 ? 'Clear' : c < 3 ? 'Partly cloudy' : c === 3 ? 'Cloudy' : c < 50 ? 'Fog' : c < 70 ? 'Rain' : c < 80 ? 'Snow' : c < 83 ? 'Showers' : c < 90 ? 'Snow' : 'Storms');
-async function weather() {
-  if (!settings.city) return ($('#weather').textContent = '');
-  let s = store.get('sky');
-  try {
-    if (!s || Date.now() - s.at > 18e5) {
-      const g = (await (await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&name=' + encodeURIComponent(settings.city))).json()).results?.[0];
-      if (!g) return toast(`Couldn't find ${settings.city}`, '#ff5a3c');
-      const us = g.country_code === 'US';
-      const w = (await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${g.latitude}&longitude=${g.longitude}&current=temperature_2m,weather_code&temperature_unit=${us ? 'fahrenheit' : 'celsius'}`)).json()).current;
-      store.set('sky', s = { at: Date.now(), text: `${g.name}, ${Math.round(w.temperature_2m)}° ${SKY(w.weather_code).toLowerCase()}` });
-    }
-    $('#weather').textContent = s.text;
-  } catch {}
+// The real weather outside, wherever the iPad is. It shows in the corner and falls quietly behind the home screen.
+const skyFor = () => follow(settings.city, (what, v) => {
+  if (what === 'new') { $('#weather').textContent = [v.place, `${v.temp}° ${WORDS(v.code, v.day).toLowerCase()}`].filter(Boolean).join(', '); veil(); }
+  else if (what === 'moved') toast(`Now in ${v.place}, ${v.temp}°`, '#4da3ff');
+  else if (what === 'rain') toast(`Rain in about ${v} minutes`, '#4da3ff');
+  else if (what === 'missing') toast(`Couldn't find ${v}`, '#ff5d5d');
+});
+if (sky) $('#weather').textContent = `${sky.place}, ${sky.temp}°`;
+setInterval(() => refresh(), 12e4);
+const paint = painter(); let veilOn = false, veilAt = 0;
+function veil() { // drawn small and at 30 frames a second, and only while the home screen is showing
+  const cv = $('#sky'), go = layer === 'home' && !over && moving() && !matchMedia('(prefers-reduced-motion:reduce)').matches; cv.classList.toggle('on', go);
+  if (!go || veilOn) return; veilOn = true;
+  const r = cv.getBoundingClientRect(); cv.width = r.width; cv.height = r.height; const g = cv.getContext('2d');
+  const loop = t => { if (layer !== 'home' || over || !moving()) { veilOn = false; cv.classList.remove('on'); return; } requestAnimationFrame(loop); if (t - veilAt < 30) return; const dt = Math.min(.06, (t - veilAt) / 1000); veilAt = t; paint(g, cv.width, cv.height, dt, t / 1000, true); };
+  requestAnimationFrame(loop);
 }
-weather(); setInterval(weather, 18e5);
 let lock; const awake = async () => { try { lock = await navigator.wakeLock?.request('screen'); } catch {} };
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !$('#power')) awake(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !$('#power')) { awake(); host.ac?.resume?.(); } });
 addEventListener('resize', () => { deck.fitYT(); host.resize(); });
 
 // ---------- start ----------
 $('#power').onclick = () => {
-  const p = $('#power'); deck.unlock(); host.unlock(); awake();
-  p.classList.add('go'); setTimeout(() => p.remove(), 540);
+  const p = $('#power'); deck.unlock(); host.unlock(); deck.wire(host.ac); awake(); skyFor();
+  p.classList.add('go'); setTimeout(() => p.remove(), 520); try { sessionStorage.setItem('couch.on', 1); } catch {}
+  const d = document.documentElement; try { (d.requestFullscreen || d.webkitRequestFullscreen)?.call(d)?.catch?.(() => {}); } catch {}
 };
+$('.wave').append(...Array.from({ length: 23 }, (_, i) => h('i', { style: { '--h': (.25 + Math.abs(Math.sin(i * 1.7)) * .75).toFixed(2), 'animation-delay': -(i * .37 % 1.1) + 's' } })));
 drawRows();
+// Coming back from Netflix: no start screen, straight to the shelves. The next touch, if any, switches sound on.
+let back; try { back = sessionStorage.getItem('couch.on'); } catch {}
+if (back) { $('#power').remove(); awake(); skyFor(); addEventListener('pointerdown', () => { if (!deck.item) deck.unlock(); host.unlock(); deck.wire(host.ac); awake(); }, { once: true }); }
+addEventListener('couch-pending', () => { let it; try { it = valid(JSON.parse(document.documentElement.dataset.couchPending)); } catch {} if (it) open(it); });
+document.documentElement.dataset.couchReady = 1; dispatchEvent(new Event('couch-ready'));
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

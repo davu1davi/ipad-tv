@@ -1,22 +1,96 @@
 // Everything on the shelves. Used by the TV and by the remotes, so ids must match.
 // k = how it plays: app (opens the service), hls, yt, tw, ia (Internet Archive), radio, game, scene
-const app = (t, url, c, s) => ({ id: 'app:' + t, k: 'app', t, url, c, s });
+// go: a tile that jumps to one of our own shelves instead of leaving
+const app = (t, url, c, s, logo, go) => ({ id: 'app:' + t, k: 'app', t, url, c, s, logo, go });
 const live = (t, url, c, s) => ({ id: 'hls:' + t, k: 'hls', t, url, c, s });
-const yt = (t, ch, c, s) => ({ id: 'yt:' + ch, k: 'yt', t, list: 'UU' + ch.slice(2), c, s });
+const yt = (t, ch, c, s, a) => ({ id: 'yt:' + ch, k: 'yt', t, list: 'UU' + ch.slice(2), c, s, round: true, art: `https://yt3.googleusercontent.com/${a}=s240-c-k-c0x00ffffff-no-rj` });
+const sp = (t, uri, c, a) => ({ id: 'sp:' + uri, k: 'sp', t, uri, c, s: 'Spotify playlist', square: true, art: 'https://i.scdn.co/image/' + a });
 const tw = (t, ch, c, s) => ({ id: 'tw:' + ch, k: 'tw', t, ch, c, s });
 const radio = (t, url, c, s) => ({ id: 'radio:' + t, k: 'radio', t, url, c, s });
 const film = (ia, t, y, c) => ({ id: 'ia:' + ia, k: 'ia', ia, t, s: y ? `Film, ${y}` : 'Classic comedy', c, art: 'https://archive.org/services/img/' + ia });
 const soma = (t, key, c, s) => radio(t, `https://ice1.somafm.com/${key}-128-mp3`, c, s);
 
+// extra: not on the shelves, but Search still finds it
 export const ROWS = [
+  { id: 'apps', t: 'Apps', items: [
+    app('Netflix', 'https://www.netflix.com/browse', '#d40914', 'Series, films and games', 'netflix'),
+    app('YouTube', 'https://www.youtube.com', '#e0231c', 'Channels, search and shared links', 'youtube', 'youtube'),
+    app('Spotify', 'https://open.spotify.com', '#1db954', 'Playlists on the big screen', 'spotify', 'music'),
+    app('Disney+', 'https://www.disneyplus.com/home', '#1b4fd1', 'Disney, Pixar, Marvel, Star Wars'),
+    app('Hulu', 'https://www.hulu.com/hub/home', '#1ce783', 'Next-day TV and originals'),
+    app('Prime Video', 'https://www.primevideo.com', '#1a98ff', 'Films, series and live sport'),
+    app('HBO Max', 'https://play.hbomax.com', '#6a5cff', 'HBO, Warner Bros. and DC', 'hbomax'),
+    app('Peacock', 'https://www.peacocktv.com/watch/home', '#e0b000', 'NBC, Bravo and live sport'),
+    app('Paramount+', 'https://www.paramountplus.com/home/', '#0a5cff', 'CBS, Nickelodeon and live sport', 'paramountplus'),
+    app('Apple TV', 'https://tv.apple.com', '#8a8a94', 'Apple originals', 'appletv'),
+    app('Tubi', 'https://tubitv.com', '#8b3dff', 'Free films and TV', 'tubi'),
+    app('ESPN', 'https://www.espn.com/watch/', '#d11a22', 'Live sport'),
+    app('Crunchyroll', 'https://www.crunchyroll.com', '#f47521', 'Anime', 'crunchyroll'),
+    app('Twitch', 'https://www.twitch.tv', '#9146ff', 'Live streamers', 'twitch'),
+    app('TikTok', 'https://www.tiktok.com', '#e8305b', 'Short videos', 'tiktok'),
+  ] },
+  { id: 'youtube', t: 'YouTube', items: [
+    yt("MrBeast", "UCX6OQ3DkcsbYNE6H8uQQuVA", "#2cafcc", "Newest videos", "nxYrc_1_2f77DoBadyxMTmv7ZpRZapHR5jbuYe7PlPd5cIRJxtNNEYyOC0ZsxaDyJJzXrnJiuDE"),
+    yt("Mark Rober", "UCY1kMZp36IQSyNx_9h4mpCg", "#4a5a78", "Engineering for fun", "ytc/AIdro_ksXY2REjZ6gYKSgnWT5jC_zT9mX900vyFtVinR8KbHww"),
+    yt("Lofi Girl", "UCSJ4gkVC6NrvII8umztf0Ow", "#be402f", "Beats to relax to", "REcZL_LGu0DaDaC-G7VIbN0uE_5l-i_dw6ZvOETRnY3pRhUmfkOq6C1MLephPZkV4VSzQAhEi_4"),
+    yt("Kurzgesagt", "UCsXVk37bltHxD1rDPwtNM8Q", "#1e73cc", "Big ideas, animated", "ytc/AIdro_n1Ribd7LwdP_qKtqWL3ZDfIgv9M1d6g78VwpHGXVR2Ir4"),
+    yt("Dude Perfect", "UCRijo3ddMTht_IHyNSNXpNQ", "#28ccb3", "Trick shots", "nZRsCgyfOVFhBzY-YFV8AhdMcYAybNZ8uttjcsrUGOnGRSVF5yKqRh6XHIs_o03TcbixvlOZ"),
+    yt("First We Feast", "UCPD_bxCRGpmmeQcbe2kpPaA", "#ccac1e", "Hot Ones", "HFfZisaVh7x0A_ZxfEObPrpAyDPqsuIJD0P4zE23jNL65Pdn58ixh7GsDaJcGw5797VChzybXQ"),
+    yt("MKBHD", "UCBJycsmduvYEL83R_U4JriQ", "#c74d3e", "Tech reviews", "qu4TmIaYUlS41-dJ9gZ7DUR3nilvmB5_11i6OKSdvNnBNiyOusZP1bMN6ICnuxtjFBb6ioKgRQ"),
+    yt("Veritasium", "UCHnyfMqiRRG1u-2MsSQLbXA", "#2268cc", "Science", "7vCbvtCqtjQ3YLgsJt7Y952MQV1sBvhllSCSxHP8_sVZdcPCBrITfhkN2RdyCuwPnsByq-1GoA"),
+    yt("Nat Geo", "UCpVm7bg6pXKo1Pr6k5kxG9A", "#c1ab26", "Animals and places", "4o29ZduZnGmxuRtqNf50bJtzmUtWaeh4W4cYuEXvQBz887R75UMRboX4zbNe71EO4hGgwwnr"),
+    yt("Red Bull", "UCblfuW_4rakIf2h6aqANefA", "#cc2947", "Action sport", "ytc/AIdro_k94J7kkxpmlJe3c2iDFJpHk8SAADPpf49cN7XjomXSzEE"),
+    yt("Gordon Ramsay", "UCIEv3lZ_tNXHzL3ox-_uUGQ", "#ae7261", "Cooking", "iu8M-gugkNvz-lHxC1sMEfAlL7ONWbP91c5SM9bb98oCJAcYUl0HIAMZFFR2Dd-soGag1Y1y8A"),
+    yt("NBA", "UCWJ2lWNubArHWmf3FIHbfcQ", "#cc2635", "Highlights", "8vOOjnfs-fvyfbMVCROJLwmJ1e42v6Cgid4p7lel-wYiZmhmd0ZZs1SS5XfbdOSvQkhZfp4DAQ"),
+    yt("NFL", "UCDVYQ4Zhbm3S2dlz7P1GBDg", "#cc2121", "Highlights", "mTNz2WARw0gLIz_BM5cuB6oRAQCTapuIwiiAAHd-IeWMCfE_zNcRVOXt4N6c4YxJbQ_kibWOFg"),
+    yt("SNL", "UCqFzWxSCi39LnW1JKFR3efg", "#4a5a78", "Sketches", "0UstnnBY3C69WcOIv8W_8blHZKMpoxluehKazofyMTt93kO2wGbJ1-ZIiHaFSNYBVGAgu3AEUEo"),
+    yt("Tonight Show", "UC8-Th83bH_thdKZDJCrn88g", "#154172", "Interviews and games", "XAwGM8LsWiRxwrWEemBCsY1ALJnTNZo5kY09wSijFwaiD_sFAA0u7Jr-X1vtQ6EQWiApC--i5Q"),
+    yt("NPR Music", "UC4eYXhJI4-7wSWc8UNRwD4A", "#2678b6", "Tiny Desk concerts", "IXJZjJSYR9kfnUcHwIzAYjunIfovC2QYOOAseZxrDHBwvCKQEHBNcdC6PmNxn8EALE357U3vvhE"),
+  ] },
+  { id: 'music', t: 'Spotify', items: [
+    sp("Today's Top Hits", 'playlist/37i9dQZF1DXcBWIGoYBM5M', "#1db954", "ab67706f000000029b225159885d147e0f77859c"),
+    sp("RapCaviar", 'playlist/37i9dQZF1DX0XUsuxWHRQd', "#4478b6", "ab67706f00000002ebd56456ae84dd6f91f644f7"),
+    sp("Viva Latino", 'playlist/37i9dQZF1DX10zKzsJ2jva', "#adcc5b", "ab67706f00000002808194cee8888d8bb490b721"),
+    sp("All Out 2010s", 'playlist/37i9dQZF1DX5Ejj0EkURtP', "#cc924f", "ab67706f00000002ddeb90231491c14812b062ff"),
+    sp("Rock Classics", 'playlist/37i9dQZF1DWXRqgorJj26U', "#ccbe56", "ab67706f00000002694bf33281695f3b7542a09a"),
+    sp("Hot Country", 'playlist/37i9dQZF1DX1lVhptIYRda', "#a97553", "ab67706f00000002e1da22d1c6e1e02cad3f374c"),
+    sp("lofi beats", 'playlist/37i9dQZF1DWWQRwui0ExPn', "#9b432c", "ab67706f00000002266beb50b0032b0f140a749e"),
+    sp("Peaceful Piano", 'playlist/37i9dQZF1DX4sWSpwq3LiO', "#795c47", "ab67706f0000000270e1fb7db7b45809d6a80377"),
+    sp("All Out 80s", 'playlist/37i9dQZF1DX4UtSsGT1Sbe', "#ccc48e", "ab67706f00000002bcd2d4d2cb1c004923c7c6ee"),
+    sp("All Out 90s", 'playlist/37i9dQZF1DXbTxeAdrVG2l', "#114172", "ab67706f000000021eb48d2e1cd771ef1c6abc39"),
+    sp("All Out 2000s", 'playlist/37i9dQZF1DX4o1oenSJRJd', "#911523", "ab67706f00000002043bfef44142136749fc2917"),
+    sp("mint", 'playlist/37i9dQZF1DX4dyzvuaRJ0n', "#cc2c8e", "ab67706f00000002fae5c1184a386aca1f0df3fc"),
+    sp("Beast Mode", 'playlist/37i9dQZF1DX76Wlfdnj7AP', "#4b5672", "ab67706f00000002f367481f06b565250cc7b139"),
+    sp("Chill Hits", 'playlist/37i9dQZF1DX4WYpdgoIcn6', "#ba8462", "ab67706f000000020408713c731caaf1f800615a"),
+    sp("Baila Reggaeton", 'playlist/37i9dQZF1DWY7IeIP1cdjF', "#1cc069", "ab67706f000000020411aef8b42854deb0da71e3"),
+    sp("Mood Booster", 'playlist/37i9dQZF1DX3rxVfibe1L0', "#3049b7", "ab67706f000000028191cc41d8585df6170b3e5e"),
+    sp("RNB X", 'playlist/37i9dQZF1DX4SBhb3fqCJd', "#cc5fa1", "ab67706f000000024af40a74a2a18fe9793f847f"),
+  ] },
+  { id: 'games', t: 'Games', items: [
+    { id: 'game:hockey', k: 'game', g: 'hockey', t: 'Air Hockey', c: '#1f8fd1', s: '1 or 2 players. Your phone is the mallet.' },
+    { id: 'game:trails', k: 'game', g: 'trails', t: 'Light Trails', c: '#ff5a3c', s: 'Up to 4. Swipe to turn, never touch a line.' },
+    { id: 'game:tanks', k: 'game', g: 'tanks', t: 'Tank Yard', c: '#3d8f5f', s: 'Up to 4. Shots bounce once.' },
+    { id: 'game:quiz', k: 'game', g: 'quiz', t: 'Quick Quiz', c: '#e8a21c', s: 'Everyone answers on their own phone.' },
+    { id: 'game:sketch', k: 'game', g: 'sketch', t: 'Sketch It', c: '#e8669f', s: 'One draws, the rest guess.' },
+  ] },
   { id: 'live', t: 'Live TV', items: [
     live('ABC News Live', 'https://abcnews-streams.akamaized.net/hls/live/2023560/abcnewshudson1/master.m3u8', '#1c4fd6', 'US news, around the clock'),
     live('Red Bull TV', 'https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8', '#c8102e', 'Surf, bikes, climbing, music'),
     live('Al Jazeera', 'https://live-hls-apps-aje-fa.getaj.net/AJE/index.m3u8', '#e39a1f', 'World news in English'),
     live('PBS Kids', 'https://livestream.pbskids.org/out/v1/14507d931bbe48a69287e4850e53443c/est.m3u8', '#2f9e44', 'Cartoons for the little ones'),
-    live('France 24', 'https://live.france24.com/hls/live/2037218/F24_EN_HI_HLS/master_5000.m3u8', '#00a3dd', 'World news in English'),
     live('Bloomberg', 'https://www.bloomberg.com/media-manifest/streams/us.m3u8', '#26222b', 'Markets and business'),
     live('Fox Weather', 'https://247wlive.foxweather.com/stream/index.m3u8', '#0b5ea8', 'Storms and forecasts'),
+  ] },
+  { id: 'scenes', t: 'Ambient', items: [
+    { id: 'scene:outside', k: 'scene', g: 'outside', t: 'Outside Now', c: '#5a4a9c', s: 'The real sky and weather where you are' },
+    { id: 'scene:newyear', k: 'scene', g: 'newyear', t: 'New Year', c: '#b8860b', s: 'Counts down to midnight. Tap a phone for fireworks.' },
+    { id: 'scene:fire', k: 'scene', g: 'fire', t: 'Fireplace', c: '#c2410c', s: 'Crackling logs' },
+    { id: 'scene:rain', k: 'scene', g: 'rain', t: 'Rainy Window', c: '#2b5a78', s: 'City lights through the rain' },
+    { id: 'scene:clock', k: 'scene', g: 'clock', t: 'Big Clock', c: '#1d6b68', s: 'The time, from across the room' },
+    { id: 'scene:photos', k: 'scene', g: 'photos', t: 'Photos', c: '#8c4a6b', s: 'Pictures sent from your phones' },
+  ] },
+  { id: 'morelive', t: 'More live TV', extra: true, items: [
+    live('France 24', 'https://live.france24.com/hls/live/2037218/F24_EN_HI_HLS/master_5000.m3u8', '#00a3dd', 'World news in English'),
     live('DW', 'https://dwamdstream102.akamaized.net/hls/live/2015525/dwstream102/master.m3u8', '#0a4fb5', 'News and documentaries'),
     live('Bloomberg Originals', 'https://www.bloomberg.com/media-manifest/streams/originals-global.m3u8', '#6a3df0', 'Documentaries on money and tech'),
     live('Euronews', 'https://cdn-euronews.akamaized.net/live/eds/euronews-en/25002/index.m3u8', '#143a8c', 'Europe, in English'),
@@ -29,83 +103,7 @@ export const ROWS = [
     live('Canal 24 Horas', 'https://rtvelivestream.rtve.es/rtvesec/24h/24h_main_dvr.m3u8', '#d2452b', 'Noticias de España'),
     live('France 24 Français', 'https://live.france24.com/hls/live/2037179/F24_FR_HI_HLS/master_5000.m3u8', '#007aa8', 'Actualités en français'),
   ] },
-  { id: 'apps', t: 'Streaming apps', items: [
-    app('Netflix', 'https://www.netflix.com/browse', '#c40812', 'Series, films, games'),
-    app('Disney+', 'https://www.disneyplus.com/home', '#0d3f8f', 'Disney, Pixar, Marvel, Star Wars'),
-    app('Prime Video', 'https://www.primevideo.com', '#1480d8', 'Films, series, live sport'),
-    app('HBO Max', 'https://play.hbomax.com', '#1b1b24', 'HBO, Warner Bros., DC'),
-    app('Hulu', 'https://www.hulu.com/hub/home', '#17a861', 'Next-day TV and originals'),
-    app('Apple TV', 'https://tv.apple.com', '#2b2b2e', 'Apple originals and rentals'),
-    app('YouTube', 'https://www.youtube.com', '#e0231c', 'The full app, signed in'),
-    app('Peacock', 'https://www.peacocktv.com/watch/home', '#d9a400', 'NBC, Bravo, live sport'),
-    app('Paramount+', 'https://www.paramountplus.com/home/', '#0a5cff', 'CBS, Nickelodeon, UEFA'),
-    app('Tubi', 'https://tubitv.com', '#7a2be0', 'Free films and TV'),
-    app('Pluto TV', 'https://pluto.tv/live-tv', '#23202e', 'Hundreds of free live channels'),
-    app('Roku Channel', 'https://therokuchannel.roku.com', '#6b2c91', 'Free films and live TV'),
-    app('YouTube TV', 'https://tv.youtube.com', '#cc2b2b', 'Live TV and DVR'),
-    app('Crunchyroll', 'https://www.crunchyroll.com', '#ef7421', 'Anime'),
-    app('ESPN', 'https://www.espn.com/watch/', '#b9121b', 'Live sport'),
-    app('Sling TV', 'https://watch.sling.com', '#1f6fe0', 'Live TV'),
-    app('Fubo', 'https://www.fubo.tv/home', '#e8501f', 'Live sport and TV'),
-    app('Philo', 'https://www.philo.com', '#2f57d6', 'Live TV and DVR'),
-    app('Plex', 'https://app.plex.tv', '#c98a0a', 'Your library and free TV'),
-    app('PBS', 'https://www.pbs.org/shows', '#2638c4', 'Nature, Nova, Frontline'),
-    app('Discovery+', 'https://www.discoveryplus.com', '#2b5cd0', 'Food, home, true crime'),
-    app('Starz', 'https://www.starz.com', '#14444a', 'Series and films'),
-    app('MGM+', 'https://www.mgmplus.com', '#a8802c', 'Series and films'),
-    app('AMC+', 'https://www.amcplus.com', '#33363d', 'The Walking Dead and more'),
-    app('Shudder', 'https://www.shudder.com', '#8f1420', 'Horror'),
-    app('MUBI', 'https://mubi.com', '#1547c9', 'Hand-picked cinema'),
-    app('BritBox', 'https://www.britbox.com', '#1b2a63', 'British TV'),
-    app('Kanopy', 'https://www.kanopy.com', '#d65a1e', 'Free with a library card'),
-    app('Hoopla', 'https://www.hoopladigital.com', '#1597c9', 'Free with a library card'),
-    app('ViX', 'https://vix.com', '#f0561d', 'En español, gratis'),
-    app('Globoplay', 'https://globoplay.globo.com', '#e5322d', 'Novelas, séries, futebol'),
-    app('Viki', 'https://www.viki.com', '#1f7fe8', 'K-dramas'),
-    app('DAZN', 'https://www.dazn.com', '#1a1d21', 'Boxing and football'),
-    app('NBA', 'https://www.nba.com/watch', '#1d428a', 'League Pass and highlights'),
-    app('MLB.TV', 'https://www.mlb.com/tv', '#13315c', 'Baseball'),
-    app('NFL+', 'https://www.nfl.com/plus/', '#16356e', 'Football'),
-    app('Spotify', 'https://open.spotify.com', '#1a9e4b', 'Music and podcasts'),
-    app('Apple Music', 'https://music.apple.com', '#e8334f', 'Music'),
-    app('TikTok', 'https://www.tiktok.com', '#1b1a20', 'Short videos'),
-    app('Instagram', 'https://www.instagram.com/reels/', '#c43a78', 'Reels'),
-    app('Kick', 'https://kick.com', '#257a1c', 'Live streamers'),
-    app('Xbox Cloud', 'https://www.xbox.com/play', '#197a19', 'Console games in the browser'),
-    app('GeForce Now', 'https://play.geforcenow.com', '#4f8a00', 'PC games in the browser'),
-    app('Amazon Luna', 'https://luna.amazon.com', '#7b3ff2', 'Cloud games'),
-  ] },
-  { id: 'games', t: 'Games', items: [
-    { id: 'game:hockey', k: 'game', g: 'hockey', t: 'Air Hockey', c: '#1f8fd1', s: '1 or 2 players. Your phone is the mallet.' },
-    { id: 'game:trails', k: 'game', g: 'trails', t: 'Light Trails', c: '#ff5a3c', s: 'Up to 4. Swipe to turn, never touch a line.' },
-    { id: 'game:tanks', k: 'game', g: 'tanks', t: 'Tank Yard', c: '#3d8f5f', s: 'Up to 4. Shots bounce once.' },
-    { id: 'game:quiz', k: 'game', g: 'quiz', t: 'Quick Quiz', c: '#e8a21c', s: 'Everyone answers on their own phone.' },
-    { id: 'game:sketch', k: 'game', g: 'sketch', t: 'Sketch It', c: '#e8669f', s: 'One draws, the rest guess.' },
-  ] },
-  { id: 'youtube', t: 'YouTube channels', items: [
-    yt('MrBeast', 'UCX6OQ3DkcsbYNE6H8uQQuVA', '#1b9fd8', 'Newest videos'),
-    yt('Mark Rober', 'UCY1kMZp36IQSyNx_9h4mpCg', '#2a7de1', 'Engineering for fun'),
-    yt('Lofi Girl', 'UCSJ4gkVC6NrvII8umztf0Ow', '#6b4c9a', 'Beats to relax to'),
-    yt('Kurzgesagt', 'UCsXVk37bltHxD1rDPwtNM8Q', '#0f8b8d', 'Big ideas, animated'),
-    yt('Dude Perfect', 'UCRijo3ddMTht_IHyNSNXpNQ', '#1c56b8', 'Trick shots'),
-    yt('First We Feast', 'UCPD_bxCRGpmmeQcbe2kpPaA', '#c92a1a', 'Hot Ones'),
-    yt('MKBHD', 'UCBJycsmduvYEL83R_U4JriQ', '#a8141c', 'Tech reviews'),
-    yt('Veritasium', 'UCHnyfMqiRRG1u-2MsSQLbXA', '#2f6f9f', 'Science'),
-    yt('Nat Geo', 'UCpVm7bg6pXKo1Pr6k5kxG9A', '#d9a514', 'Animals and places'),
-    yt('Red Bull', 'UCblfuW_4rakIf2h6aqANefA', '#16305e', 'Action sport'),
-    yt('Babish', 'UCJHA_jMfCvEnv-3kRjTCQXw', '#7a3b22', 'Cooking from films'),
-    yt('Gordon Ramsay', 'UCIEv3lZ_tNXHzL3ox-_uUGQ', '#33383d', 'Cooking'),
-    yt('NBA', 'UCWJ2lWNubArHWmf3FIHbfcQ', '#1d428a', 'Highlights'),
-    yt('NFL', 'UCDVYQ4Zhbm3S2dlz7P1GBDg', '#16356e', 'Highlights'),
-    yt('SNL', 'UCqFzWxSCi39LnW1JKFR3efg', '#b5651d', 'Sketches'),
-    yt('Tonight Show', 'UC8-Th83bH_thdKZDJCrn88g', '#23408e', 'Interviews and games'),
-    yt('NPR Music', 'UC4eYXhJI4-7wSWc8UNRwD4A', '#7d2f3b', 'Tiny Desk concerts'),
-    yt('Monstercat', 'UCJ6td3C9QlPO9O_J5dF4ZzA', '#2b2d31', 'Electronic music'),
-    yt('TED', 'UCAuUUnT6oDeKwE6v1NGQxug', '#d6281a', 'Talks'),
-    yt('NASA', 'UCLA_DiR1FfKNvjuUpBHmylQ', '#123b7a', 'Space'),
-    yt('SmarterEveryDay', 'UC6107grRI4m0o2-emgoDnAA', '#3a6b35', 'How things work'),
-  ] },
-  { id: 'movies', t: 'Free movies', items: [ // public domain, streamed by the Internet Archive
+  { id: 'movies', t: 'Classic films', extra: true, items: [
     film('ThePhantomoftheOpera', 'The Phantom of the Opera', 1925, '#7a1f2b'),
     film('house_on_haunted_hill_ipod', 'House on Haunted Hill', 1959, '#3b2f5c'),
     film('his_girl_friday', 'His Girl Friday', 1940, '#23408e'),
@@ -133,7 +131,7 @@ export const ROWS = [
     film('Killers_from_space', 'Killers from Space', 1954, '#2e3b5f'),
     film('3stooges', 'Three Stooges shorts', '', '#c98a0a'),
   ] },
-  { id: 'radio', t: 'Music and radio', items: [
+  { id: 'radio', t: 'Radio', extra: true, items: [
     soma('Groove Salad', 'groovesalad', '#4f9e3a', 'Chilled beats'),
     soma('Indie Pop Rocks', 'indiepop', '#e0567a', 'Indie'),
     radio('Radio Paradise', 'https://stream.radioparadise.com/mp3-128', '#2f7d6d', 'Eclectic rock, no ads'),
@@ -154,7 +152,7 @@ export const ROWS = [
     radio('FIP', 'https://icecast.radiofrance.fr/fip-midfi.mp3', '#d6336c', 'Paris, everything'),
     radio('NPR', 'https://npr-ice.streamguys1.com/live.mp3', '#2b5fa8', 'US news and talk'),
   ] },
-  { id: 'twitch', t: 'Twitch', items: [
+  { id: 'twitch', t: 'Twitch', extra: true, items: [
     tw('Critical Role', 'criticalrole', '#8c3b1e', 'Role-playing, plus reruns'),
     tw('Monstercat', 'monstercat', '#26262b', 'Music, always on'),
     tw('Bob Ross', 'bobross', '#4a7a4f', 'The Joy of Painting'),
@@ -166,14 +164,8 @@ export const ROWS = [
     tw('Kai Cenat', 'kaicenat', '#6b2fb5', 'When live'),
     tw('Riot Games', 'riotgames', '#b5202a', 'League of Legends esports'),
   ] },
-  { id: 'scenes', t: 'Scenes', items: [
-    { id: 'scene:newyear', k: 'scene', g: 'newyear', t: 'New Year', c: '#b8860b', s: 'Counts down to midnight. Tap a phone for fireworks.' },
-    { id: 'scene:fire', k: 'scene', g: 'fire', t: 'Fireplace', c: '#c2410c', s: 'Crackling logs' },
-    { id: 'scene:rain', k: 'scene', g: 'rain', t: 'Rainy Window', c: '#2b5a78', s: 'City lights through the rain' },
-    { id: 'scene:clock', k: 'scene', g: 'clock', t: 'Big Clock', c: '#1d6b68', s: 'The time, from across the room' },
-    { id: 'scene:photos', k: 'scene', g: 'photos', t: 'Photos', c: '#8c4a6b', s: 'Pictures sent from your phones' },
-  ] },
 ];
+export const SHELVES = ROWS.filter(r => !r.extra);
 export const find = id => { for (const r of ROWS) for (const i of r.items) if (i.id === id) return i; };
 
 // ---- Free movies: the Internet Archive's search, public-domain titles only ----
@@ -223,6 +215,10 @@ export function fromLink(text) {
   if (host === 'twitch.tv' && parts[0]) return parts[0] === 'videos' && /^\d+$/.test(parts[1])
     ? { id: 'twv:' + parts[1], k: 'tw', video: parts[1], t: 'Twitch video', s: 'Shared link', c: '#6b2fb5' }
     : { id: 'tw:' + parts[0], k: 'tw', ch: parts[0], t: parts[0], s: 'Twitch', c: '#6b2fb5' };
+  if (host === 'open.spotify.com') {
+    const i = parts.findIndex(p => ['track', 'album', 'playlist', 'artist', 'episode', 'show'].includes(p));
+    if (i >= 0 && /^\w{10,40}$/.test(parts[i + 1])) return { id: `sp:${parts[i]}/${parts[i + 1]}`, k: 'sp', uri: `${parts[i]}/${parts[i + 1]}`, t: `Spotify ${parts[i]}`, s: 'Shared link', c: '#1db954' };
+  }
   if (host === 'vimeo.com' && /^\d+$/.test(parts[0])) return { id: 'vimeo:' + parts[0], k: 'vimeo', v: parts[0], h: parts[1], t: 'Vimeo video', s: 'Shared link', c: '#1480d8' };
   if (host === 'archive.org' && parts[0] === 'details' && parts[1]) return { id: 'ia:' + parts[1], k: 'ia', ia: parts[1], t: parts[1].replace(/[_-]/g, ' '), s: 'Internet Archive', c: '#7a3b22' };
   const name = decodeURIComponent(parts.at(-1) || host);

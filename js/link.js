@@ -109,7 +109,7 @@ class Link {
     const { key, topic } = await keysFor(this.code);
     if (this.dead) return;
     this.key = key; this.topic = topic;
-    this.brokers = BROKERS.map(u => new Broker(u, topics.map(t => `${topic}/${t}`), (d, b) => this.fromRelay(d, b), () => this.onRelayUp()));
+    this.brokers = (this.on?.brokers || BROKERS).map(u => new Broker(u, topics.map(t => `${topic}/${t}`), (d, b) => this.fromRelay(d, b), () => this.onRelayUp()));
     this.wake = () => {
       if (document.visibilityState !== 'visible') return;
       for (const b of this.brokers) if (!b.up || Date.now() - b.heard > 25000) b.kick();
@@ -188,7 +188,7 @@ export class TvLink extends Link {
   }
   async offer(p) {
     p.pc?.close(); p.q = 0;
-    if (RELAY_ONLY || !window.RTCPeerConnection) return;
+    if (RELAY_ONLY || this.on.relayOnly || !window.RTCPeerConnection) return;
     const n = p.n = rid(6), pc = p.pc = new RTCPeerConnection({ iceServers: ICE });
     p.ice = []; p.ready = false;
     p.ch = pc.createDataChannel('main');
@@ -239,6 +239,7 @@ export class RemoteLink extends Link {
   }
   receive(_, m, direct) {
     if (m.t === '$up') return this.hi();
+    if (m.t === '$move') { this.pc?.close(); this.direct = false; this.set('moving'); this.pong = Date.now(); return; } // the iPad is changing page
     if (m.t === '$yo') { this.pong = Date.now(); if (!this.direct) this.set('relay'); return; }
     if (m.t === '$pong') {
       this.pong = Date.now(); this.rtt = Math.round(performance.now() - m.n);

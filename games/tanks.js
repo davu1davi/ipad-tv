@@ -26,7 +26,7 @@ export default function tanks(host) {
   }
   function boom(t, by) {
     t.alive = false; t.back = 1.600; if (by !== t) by.kills++; else by.kills = Math.max(0, by.kills - 1);
-    host.beep(150, .45, 'sawtooth', .16, 35); for (let i = 0; i < 26; i++) booms.push({ x: t.x, y: t.y, a: Math.random() * 7, v: 60 + Math.random() * 330, t: .8, c: i % 3 ? t.who.color : '#ffb930' });
+    host.beep(150, .45, 'sawtooth', .16, 35); for (let i = 0; i < 26; i++) booms.push({ x: t.x, y: t.y, a: Math.random() * 7, v: 60 + Math.random() * 330, t: .8, c: i % 3 ? t.who.color : '#ffc53d' });
     if (by.kills >= WIN) { phase = 'over'; winner = by; host.padAll({ ...again, title: `${by.who.name} rules the yard` }); }
   }
   reset();
@@ -48,19 +48,19 @@ export default function tanks(host) {
         }
         shots = shots.filter(s => s.t > 0 && s.left > 0);
       }
-      host.clear('#0b2528'); g.fillStyle = '#d8c79c'; g.fillRect(0, top, host.W, h());
-      g.fillStyle = '#cdbb8d'; for (let y = top, n = 0; y < host.H; y += 80, n++) for (let x = n % 2 * 80; x < host.W; x += 160) g.fillRect(x, y, 80, 80);
-      for (const w of walls) { host.box(w.x, w.y + 9, w.w, w.h, 8, '#8f7c52'); host.box(w.x, w.y, w.w, w.h, 8, '#ff5a3c'); g.fillStyle = '#ffb930'; g.fillRect(w.x + 6, w.y + 6, w.w - 12, 7); }
+      host.clear('#0b0b0e'); g.fillStyle = '#1b1b20'; g.fillRect(0, top, host.W, h());
+      g.fillStyle = '#202026'; for (let y = top, n = 0; y < host.H; y += 80, n++) for (let x = n % 2 * 80; x < host.W; x += 160) g.fillRect(x, y, 80, 80);
+      for (const w of walls) { host.box(w.x, w.y + 9, w.w, w.h, 8, '#0b0b0e'); host.box(w.x, w.y, w.w, w.h, 8, '#3a3a44'); g.fillStyle = '#4c4c58'; g.fillRect(w.x + 8, w.y, w.w - 16, 2); }
       for (const t of tanks) {
         if (!t.alive) continue; g.save(); g.translate(t.x, t.y); if (t.safe > 0) g.globalAlpha = .55 + Math.sin(t.safe * 22) * .3; g.rotate(t.a);
-        host.box(-R, -R, R * 2, R * 2, 7, '#0b2528'); g.fillStyle = '#3b5a5c'; for (let i = 0; i < 5; i++) { const x = -R + ((i * 11 + t.tread) % 50); g.fillRect(x, -R, 4, 9); g.fillRect(x, R - 9, 4, 9); }
-        host.box(-R + 3, -R + 10, R * 2 - 6, R * 2 - 20, 5, t.who.color); host.box(0, -6, R + 15, 12, 4, '#0b2528'); host.disc(0, 0, 12, '#0b2528'); host.disc(0, 0, 7, t.who.color); g.restore(); g.globalAlpha = 1;
-        host.text(t.who.name, t.x, t.y - R - 17, 17, '#0b2528', 'center', 'Figtree', 800);
+        host.box(-R, -R, R * 2, R * 2, 7, '#2a2a31'); g.fillStyle = '#4a4a55'; for (let i = 0; i < 5; i++) { const x = -R + ((i * 11 + t.tread) % 50); g.fillRect(x, -R, 4, 9); g.fillRect(x, R - 9, 4, 9); }
+        host.box(-R + 3, -R + 10, R * 2 - 6, R * 2 - 20, 5, t.who.color); host.box(0, -6, R + 15, 12, 4, '#f4f4f5'); host.disc(0, 0, 12, '#0b0b0e'); host.disc(0, 0, 7, t.who.color); g.restore(); g.globalAlpha = 1;
+        host.text(t.who.name, t.x, t.y - R - 17, 17, '#f4f4f5', 'center', 'Geist', 800);
       }
-      for (const s of shots) { host.disc(s.x, s.y, 8, '#0b2528'); host.disc(s.x, s.y, 4, '#ffb930'); }
+      for (const s of shots) { host.disc(s.x, s.y, 5, '#ffffff'); }
       booms = booms.filter(b => (b.t -= dt) > 0); for (const b of booms) { b.x += Math.cos(b.a) * b.v * dt; b.y += Math.sin(b.a) * b.v * dt; g.globalAlpha = b.t; host.disc(b.x, b.y, 11 * b.t + 2, b.c); } g.globalAlpha = 1;
-      tanks.forEach((t, i) => { const x = 96 + i * Math.min(290, 1150 / tanks.length); host.text(t.kills, x, 40, 34, t.who.color, 'left'); host.text(t.who.name, x + 44, 41, 20, '#fbeed3', 'left'); });
-      if (phase === 'over') { host.box(host.W / 2 - 380, host.H / 2 - 90, 760, 180, 30, winner.who.color); host.text(`${winner.who.name} wins`, host.W / 2, host.H / 2, 56, '#0b2528'); }
+      tanks.forEach((t, i) => { const x = 96 + i * Math.min(290, 1150 / tanks.length); host.text(t.kills, x, 40, 34, t.who.color, 'left'); host.text(t.who.name, x + 44, 41, 20, '#f4f4f5', 'left'); });
+      if (phase === 'over') { host.box(host.W / 2 - 380, host.H / 2 - 90, 760, 180, 30, winner.who.color); host.text(`${winner.who.name} wins`, host.W / 2, host.H / 2, 56, '#0b0b0e'); }
     },
     resize() { walls = map(); for (const t of tanks) if (hit(t.x, t.y, R)) Object.assign(t, spot()); },
     join(p) { if (phase !== 'play') return; const old = tanks.find(t => t.who.id === p.id), i = tanks.findIndex(t => t.who.bot); if (old) old.who = p; else if (i >= 0) tanks[i] = make(p); else if (tanks.length < 6) tanks.push(make(p)); pads(); },

@@ -1,8 +1,9 @@
 import { $, h, icon, store, clock, dark, webURL } from './ui.js';
-import { ROWS, find, movies, stations, youtube, fromLink } from './catalog.js';
+import { ROWS, SHELVES, find, movies, stations, youtube, fromLink } from './catalog.js';
+import { LOGOS } from './logos.js';
 import { RemoteLink, rid, cleanCode } from './link.js';
 
-let link, state = null, mine = [], me = { color: '#5bb8f2' }, stateAt = 0;
+let link, state = null, mine = [], me = { color: '#4da3ff' }, stateAt = 0;
 const id = store.get('id') || rid(10); store.set('id', id);
 const buzz = (n = 8) => navigator.vibrate?.(n);
 let noteTimer; const note = t => { const n = $('#note'); n.textContent = t; n.classList.add('on'); clearTimeout(noteTimer); noteTimer = setTimeout(() => n.classList.remove('on'), 2000); };
@@ -29,9 +30,9 @@ function connect() {
 }
 let lostTimer;
 function status(s) {
-  const [text, color] = { connecting: ['Looking for the TV', '#ffb930'], relay: ['Connected', '#6fdcb8'], direct: ['Connected, direct', '#6fdcb8'], lost: ['TV not answering', '#ff5a3c'] }[s];
+  const [text, color] = { connecting: ['Looking for the TV', '#ffc53d'], relay: ['Connected', '#3dd68c'], direct: ['Connected, direct', '#3dd68c'], moving: ['Switching', '#ffc53d'], lost: ['TV not answering', '#ff5d5d'] }[s];
   $('#status').textContent = text; $('#status').style.setProperty('--s', color);
-  clearTimeout(lostTimer); if (s === 'connecting') lostTimer = setTimeout(() => note('Is Couch TV open on the iPad? Check the code too.'), 12000);
+  clearTimeout(lostTimer); if (s === 'connecting') lostTimer = setTimeout(() => note('Is Couch open on the iPad? Check the code too.'), 12000);
   if (s === 'lost') { showPad(null); }
 }
 function hear(m) {
@@ -59,11 +60,17 @@ for (const b of document.querySelectorAll('#dpad button')) { // hold to keep mov
 }
 const key = (i, label, fn, cls = '') => h('button' + cls, { 'aria-label': label, onclick: fn }, i.length < 5 && /^[-+]/.test(i) ? i : icon(i, 27));
 const playKey = key('play', 'Play or pause', () => cmd('toggle'), '.hot');
-const volDown = key('-', 'Volume down', () => cmd('vol', -8), '.half'), volUp = key('+', 'Volume up', () => cmd('vol', 8), '.half');
-volDown.replaceChildren('Vol −'); volUp.replaceChildren('Vol +');
+// Volume of what is playing, not of the iPad.
+const vol = $('#vol'); let volHeld = 0;
+const paintVol = v => { vol.value = v; vol.style.setProperty('--p', v + '%'); };
+const sendVol = throttle(to => send({ t: 'cmd', c: 'vol', to }));
+const nudge = d => { buzz(); volHeld = Date.now(); paintVol(Math.max(0, Math.min(100, +vol.value + d))); sendVol(+vol.value); };
+vol.oninput = () => { volHeld = Date.now(); paintVol(+vol.value); sendVol(+vol.value); };
+$('#vdown').append('−'); $('#vup').append('+'); $('#vdown').onclick = () => nudge(-8); $('#vup').onclick = () => nudge(8);
+const VOLNOTE = { locked: "This one locks its volume. Use the iPad's side buttons. Mute still works.", helper: "To change YouTube's volume from here, set up App control under More.", tap: 'Tap the iPad once, then the volume works.' };
 $('#keys').append(
   key('back', 'Back', () => { buzz(); send({ t: 'key', k: 'back' }); }), key('home', 'Home', () => { buzz(); send({ t: 'key', k: 'home' }); }), key('mute', 'Mute', () => cmd('mute')), key('next', 'Next', () => cmd('next')),
-  key('-10s', 'Back 10 seconds', () => cmd('rel', -10)), playKey, key('+30s', 'Forward 30 seconds', () => cmd('rel', 30)), key('stop', 'Stop', () => cmd('stop')), volDown, volUp);
+  key('-10s', 'Back 10 seconds', () => cmd('rel', -10)), playKey, key('+30s', 'Forward 30 seconds', () => cmd('rel', 30)), key('stop', 'Stop', () => cmd('stop')));
 $('#reacts').append(...['😂', '❤️', '🔥', '😱', '👏', '🍿'].map(e => h('button', { 'aria-label': 'Send ' + e, onclick: () => { buzz(); send({ t: 'react', e }); } }, e)));
 
 // ---------- now playing ----------
@@ -71,12 +78,23 @@ const posNow = () => (state?.now?.dur ? Math.min(state.now.dur, state.now.pos + 
 function drawNow() {
   const n = state?.now, bar = $('#nowbar');
   playKey.replaceChildren(icon(n?.playing ? 'pause' : 'play', 27));
-  const noVol = state?.vol == null; volDown.hidden = volUp.hidden = noVol;
+  if (state && Date.now() - volHeld > 900) paintVol(state.vol ?? 100);
+  $('#app').style.setProperty('--now', n?.c || '#2b2d5a');
+  drawTyping();
   bar.hidden = !n; if (!n) { closeSheet(); return; }
-  bar.className = dark(n.c) ? '' : 'lit'; bar.style.setProperty('--c', n.c);
-  bar.replaceChildren(icon(n.playing ? 'play' : 'pause', 20), h('b', {}, state.tap ? 'Tap the TV once for sound' : n.t), state.queue.length ? h('small', {}, `${state.queue.length} up next`) : '');
+  bar.style.setProperty('--c', n.c);
+  bar.replaceChildren(h('b', {}, state.tap ? 'Tap the iPad once for sound' : n.t), state.queue.length ? h('small', {}, `${state.queue.length} up next`) : '', icon(n.playing ? 'pause' : 'play', 20));
   if (!$('#sheet').hidden) drawSheet();
 }
+// A search box on Netflix, YouTube and so on is open: this phone becomes its keyboard.
+let typing = '';
+function drawTyping() {
+  const t = state?.typing, i = $('#typed'), box = $('#typebox'), tip = $('#tip');
+  box.hidden = !t; $('#reacts').hidden = !!t; tip.textContent = state?.secret ? 'Sign in on the iPad itself. You only do it once.' : VOLNOTE[state?.volNote] || ''; tip.hidden = !tip.textContent;
+  if (t && typing !== t.ph) { typing = t.ph; i.value = t.v || ''; i.placeholder = t.ph; go('remote'); } else if (!t) { typing = ''; if (document.activeElement === i) i.blur(); }
+}
+$('#typed').oninput = () => send({ t: 'type', v: $('#typed').value });
+$('#typebox').onsubmit = e => { e.preventDefault(); send({ t: 'type', v: $('#typed').value, done: 1 }); $('#typed').blur(); };
 $('#nowbar').onclick = () => { $('#sheet').hidden = false; drawSheet(); };
 const closeSheet = () => { $('#sheet').hidden = true; };
 let scrub = false;
@@ -85,14 +103,15 @@ const tA = h('span'), tB = h('span');
 function paintTime(f) { const d = state?.now?.dur || 0; range.style.setProperty('--p', f * 100 + '%'); tA.textContent = clock(f * d); tB.textContent = clock(d); }
 setInterval(() => { if ($('#sheet').hidden || scrub || !state?.now?.dur) return; const f = posNow() / state.now.dur; range.value = f * 1000; paintTime(f); }, 500);
 function drawSheet() {
-  const n = state.now, media = !['game', 'scene'].includes(n.k), item = find(n.id) || mine.find(m => m.id === n.id), saved = mine.some(m => m.id === n.id);
+  const n = state.now, media = !['game', 'scene'].includes(n.k), ext = n.k === 'ext', item = find(n.id) || mine.find(m => m.id === n.id), saved = mine.some(m => m.id === n.id);
   if (scrub) return;
+  $('#sheet').style.setProperty('--c', n.c);
   $('#sheet').replaceChildren(...[
-    h('div.top', {}, h('button', { 'aria-label': 'Close', onclick: closeSheet }, icon('down', 28)), media && item && h('button', { 'aria-label': 'Save to my list', onclick: () => { buzz(); send({ t: 'save', item: { id: n.id } }); }, style: { color: saved ? '#ff5a3c' : '' } }, icon('heart', 26))),
-    h('div.art' + (dark(n.c) ? '' : '.lit'), { style: { '--c': n.c } }, h('h1', {}, n.t), h('p', {}, n.s || '')),
-    n.dur ? [range, h('div.times', {}, tA, tB)] : '',
+    h('div.top', {}, h('button', { 'aria-label': 'Close', onclick: closeSheet }, icon('down', 28)), media && item && h('button', { 'aria-label': 'Save to my list', onclick: () => { buzz(); send({ t: 'save', item: { id: n.id } }); }, style: { color: saved ? '#ff5d5d' : '#f4f4f5' } }, icon('heart', 26))),
+    h('div.art', {}, item?.art && webURL(item.art) && h('img', { src: item.art, alt: '' }), h('h1', {}, n.t), h('p', {}, n.s || '')),
+    n.dur && n.seek !== false ? [range, h('div.times', {}, tA, tB)] : '',
     h('div.keys', {}, media ? [key('-10s', 'Back 10 seconds', () => cmd('rel', -10)), key(n.playing ? 'pause' : 'play', 'Play or pause', () => cmd('toggle'), '.hot'), key('+30s', 'Forward 30 seconds', () => cmd('rel', 30)), key('next', 'Next', () => cmd('next'))] : h('button', { style: { 'grid-column': '1/-1' }, onclick: () => cmd('stop') }, 'Turn it off')),
-    media && h('h3', {}, state.queue.length ? 'Up next' : 'Nothing queued. Tap + on anything to line it up.'),
+    media && !ext && h('h3', {}, state.queue.length ? 'Up next' : 'Nothing queued. Tap + on anything to line it up.'),
     media && h('div', {}, state.queue.map((q, i) => h('div.line', {}, h('button', {}, h('i.thumb', { style: { '--c': q.c } }), h('span', {}, h('b', {}, q.t))), h('button', { 'aria-label': 'Remove ' + q.t, onclick: () => send({ t: 'unqueue', i, id: q.id }) }, icon('x', 20)))))].flat().filter(Boolean));
   if (n.dur) paintTime(posNow() / n.dur);
 }
@@ -101,20 +120,25 @@ function drawSheet() {
 const play = item => {
   buzz(12);
   if (item.k === 'm3u') { send({ t: 'm3u', url: item.url }); return note('Adding those channels'); }
-  send({ t: 'play', item: slim(item) }); note(item.k === 'app' ? `Tap the TV once to open ${item.t}` : `Playing ${item.t}`);
+  send({ t: 'play', item: slim(item) }); note(item.k !== 'app' ? `Playing ${item.t}` : item.go && !state?.helper ? `${item.t} is on the TV` : state?.helper ? `Opening ${item.t}` : `Tap the iPad to open ${item.t}`); if (item.k === 'app') go('remote');
 };
 const slim = i => (find(i.id) || mine.some(m => m.id === i.id) ? { id: i.id } : i);
 const queue = item => { buzz(); send({ t: 'queue', item: slim(item) }); note(state?.now ? 'Added to up next' : `Playing ${item.t}`); };
 const canQueue = i => !['app', 'game', 'scene', 'm3u'].includes(i.k);
-let shelf = 'live';
+let shelf = 'apps';
+const mark = name => { const s = icon('x'); s.setAttribute('class', 'mark'); s.firstChild.setAttribute('d', LOGOS[name]); return s; };
 function card(i) {
-  return h('div.card' + (dark(i.c) ? '' : '.lit'), { style: { '--c': i.c } }, h('button', { onclick: () => play(i) }, h('b', {}, i.t), h('small', {}, i.s || '')), canQueue(i) && h('button.add', { 'aria-label': `Add ${i.t} to up next`, onclick: () => queue(i) }, icon('plus', 21)));
+  const art = i.art && webURL(i.art), shape = i.round ? '.round' : i.square ? '.square' : i.k === 'app' ? '.app' : '', drawn = art || i.logo || i.k === 'game';
+  return h('div.card' + shape + (dark(i.c) ? '' : '.lit'), { style: { '--c': i.c } },
+    h('button', { 'aria-label': i.t, onclick: () => play(i) }, h('span.pic', {}, i.logo ? mark(i.logo) : i.k === 'game' ? icon(i.g, 44) : h('span.word', {}, i.t), art && h('img', { src: art, alt: '', loading: 'lazy', onerror: e => e.target.remove() })), h('span.cap', {}, drawn || i.k === 'app' ? i.t : i.s || '')),
+    canQueue(i) && h('button.add', { 'aria-label': `Add ${i.t} to up next`, onclick: () => queue(i) }, icon('plus', 20)));
 }
 function drawWatch() {
-  const all = [...(mine.length ? [{ id: 'mine', t: 'My list', items: mine }] : []), ...ROWS];
-  if (!all.some(r => r.id === shelf)) shelf = 'live';
+  const all = [SHELVES[0], ...(mine.length ? [{ id: 'mine', t: 'My list', items: mine }] : []), ...SHELVES.slice(1)];
+  if (!all.some(r => r.id === shelf)) shelf = 'apps';
   $('#chips').replaceChildren(...all.map(r => h('button' + (r.id === shelf ? '.on' : ''), { onclick: () => { shelf = r.id; drawWatch(); $('#tab-watch').scrollTop = 0; } }, r.t)));
   const row = all.find(r => r.id === shelf);
+  $('#grid').className = row.items.every(i => i.round) ? 'three' : '';
   $('#grid').replaceChildren(...row.items.map(card));
 }
 
@@ -126,7 +150,7 @@ function line(i) {
   return h('div.line', {}, h('button', { onclick: () => play(i) }, i.art && webURL(i.art) ? h('img.thumb', { src: i.art, alt: '', loading: 'lazy' }) : h('i.thumb', { style: { '--c': i.c } }), h('span', {}, h('b', {}, i.t), h('small', {}, i.s || ''))), canQueue(i) && h('button', { 'aria-label': `Add ${i.t} to up next`, onclick: () => queue(i) }, icon('plus', 21)), heart);
 }
 function hints() {
-  $('#results').replaceChildren(h('h3', {}, 'Search everything'), h('p', {}, 'Channels, apps, games, free films and thousands of radio stations.'), h('h3', {}, 'Or paste a link'), h('p', {}, 'YouTube, Twitch, Vimeo, Internet Archive, or any video, music or .m3u8 link. In YouTube, tap Share, then Copy link.'));
+  $('#results').replaceChildren(h('h3', {}, 'Search everything'), h('p', {}, 'Apps, channels, playlists, games and thousands of radio stations.'), h('h3', {}, 'Or paste a link'), h('p', {}, 'YouTube, Spotify, Twitch, Vimeo, Internet Archive, or any video, music or .m3u8 link. In YouTube, tap Share, then Copy link.'));
 }
 let run = 0;
 $('#find').onsubmit = e => { e.preventDefault(); $('#q').blur(); search($('#q').value.trim()); };
@@ -138,27 +162,28 @@ async function search(q) {
   const low = q.toLowerCase(), found = [...new Map([...mine, ...ROWS.flatMap(r => r.items)].filter(i => (i.t + ' ' + (i.s || '')).toLowerCase().includes(low)).map(i => [i.id, i])).values()];
   const section = (t, job) => { const s = h('div', {}, h('h3', {}, t), h('p', {}, 'Searching')); job.then(l => me === run && (l.length ? s.replaceChildren(h('h3', {}, t), ...l.map(line)) : s.remove())).catch(err => s.replaceChildren(h('h3', {}, t), h('p', {}, err.message === 'Failed to fetch' || err.name === 'TypeError' ? 'Not answering right now.' : err.message))); return s; };
   const yt = state?.key ? section('YouTube', youtube(q, state.key)) : h('div', {}, h('h3', {}, 'YouTube'), h('a.soft', { href: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q), target: '_blank', rel: 'noopener' }, `Search YouTube for “${q}”`), h('p', {}, 'Then Share, Copy link, and paste it here. To see YouTube results in this list, add a free key under More.'));
-  box.replaceChildren(...[found.length && h('div', {}, h('h3', {}, 'On the TV'), ...found.slice(0, 12).map(line)), yt, section('Free movies', movies(q)), section('Radio stations', stations(q))].filter(Boolean));
+  box.replaceChildren(...[found.length && h('div', {}, h('h3', {}, 'On the TV'), ...found.slice(0, 12).map(line)), yt, section('Classic films', movies(q)), section('Radio stations', stations(q))].filter(Boolean));
 }
 
 // ---------- more ----------
 let moreKey = '';
 const set = (k, v) => { buzz(); send({ t: 'set', k, v }); };
 function drawMore() {
-  const s = state || {}, sig = JSON.stringify([s.saver, s.city, !!s.key, s.sleep, s.people]);
+  const s = state || {}, sig = JSON.stringify([s.helper, s.layer, s.saver, s.city, !!s.key, s.sleep, s.people]);
   if (sig === moreKey || $('#tab-more').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; moreKey = sig;
   const seg = (opts, val, fn) => h('div.seg', {}, opts.map(([t, v]) => h('button' + (v === val ? '.on' : ''), { onclick: () => fn(v) }, t)));
   const field = (ph, val, k, done) => { const i = h('input', { placeholder: ph, value: val || '', autocomplete: 'off', 'aria-label': ph }); return h('form.with', { onsubmit: e => { e.preventDefault(); i.blur(); done ? done(i) : (set(k, i.value.trim()), note('Saved')); } }, i, h('button.soft', {}, 'Save')); };
   const pick = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { if (pick.files[0]) sendPhoto(pick.files[0]); pick.value = ''; } });
   $('#tab-more').replaceChildren(
     h('div.duo', {}, h('button.soft', { onclick: () => pick.click() }, icon('photo', 22), 'Send a photo'), h('button.soft', { onclick: () => cmd('pair') }, icon('plus', 20), 'Add a phone')), pick,
+    h('h3', {}, 'App control'), h('p', {}, s.helper ? 'On. This phone can drive Netflix and the other apps, and Home brings you back.' : 'Off. A one-time setup on the iPad lets this phone drive Netflix and the other apps.'), !s.helper && h('button.soft', { onclick: () => { cmd('setup'); note('Look at the iPad'); } }, 'Set it up on the iPad'),
     h('h3', {}, 'Data saver'), seg([['On', true], ['Off', false]], s.saver, v => set('saver', v)), h('p', {}, 'On keeps video around 480p, which suits a hotspot. It applies to the next thing you play.'),
     h('h3', {}, 'Sleep timer'), seg([['Off', 0], ['15', 15], ['30', 30], ['60', 60], ['90', 90]], s.sleep ? -1 : 0, v => cmd('sleep', v)), s.sleep ? h('p', {}, `The TV sleeps at ${new Date(s.sleep).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`) : '',
-    h('h3', {}, 'Weather on the TV'), field('Your city', s.city, 'city'),
+    h('h3', {}, 'Weather on the TV'), h('p', {}, s.city ? `Showing ${s.city}. Clear it to follow the iPad again.` : 'Follows the iPad as you travel. Type a city only if you want a different one.'), field('City', s.city, 'city'),
     h('h3', {}, 'Add a channel list'), field('Link to an .m3u playlist', '', '', i => { const x = webURL(i.value.trim()); if (!x) return note('That is not a link'); send({ t: 'm3u', url: x }); i.value = ''; note('Adding those channels'); }),
     h('h3', {}, 'YouTube search key'), field(s.key ? 'A key is saved' : 'YouTube Data API key', '', 'ytKey'), h('p', {}, 'Optional and free from Google Cloud. It turns on YouTube results inside Search.'),
     h('h3', {}, 'Phones connected'), h('p', {}, (s.people || []).map(p => p.name).join(', ') || 'None yet'),
-    h('button.soft', { onclick: () => { link?.close(); link = null; $('#app').hidden = true; $('#join').hidden = false; $('#join h1').textContent = 'Couch remote'; } }, 'Change name or TV'));
+    h('button.soft', { onclick: () => { link?.close(); link = null; $('#app').hidden = true; $('#join').hidden = false; $('#join h1').textContent = 'Connect to your TV'; } }, 'Change name or TV'));
 }
 async function sendPhoto(file) {
   note('Sending');
@@ -214,13 +239,13 @@ const PADS = {
     s.onpointerup = s.onpointercancel = () => { o = null; out(0, 0); setTimeout(() => { if (!o) { link.quick({ t: 'g', x: 0, y: 0 }); } }, 90); mid(); };
     f.onpointerdown = e => { f.setPointerCapture(e.pointerId); f.classList.add('on'); buzz(14); game({ f: 1 }); }; f.onpointerup = f.onpointercancel = () => { f.classList.remove('on'); game({ f: 0 }); };
   },
-  choice(p, body) { body.append(h('p', { style: { 'font-size': '18px', 'font-weight': '650' } }, p.text), h('div.opts', {}, p.opts.map((t, i) => h('button', { style: { background: ['#ff5a3c', '#5bb8f2', '#ffb930', '#6fdcb8'][i] }, onclick: () => { buzz(14); game({ i, n: p.n }); } }, t)))); },
+  choice(p, body) { body.append(h('p', { style: { 'font-size': '18px', 'font-weight': '650' } }, p.text), h('div.opts', {}, p.opts.map((t, i) => h('button', { style: { background: ['#ff5d5d', '#4da3ff', '#ffc53d', '#3dd68c'][i] }, onclick: () => { buzz(14); game({ i, n: p.n }); } }, t)))); },
   guess(p, body) {
     const i = h('input', { placeholder: 'Type your guess', autocomplete: 'off', enterkeyhint: 'send', 'aria-label': 'Your guess' });
     body.append(h('div.hint', {}, p.hint), h('form.with', { onsubmit: e => { e.preventDefault(); if (i.value.trim()) { game({ w: i.value }); buzz(); } i.value = ''; } }, i, h('button.soft', {}, 'Guess')));
   },
   draw(p, body) {
-    const INK = ['#0b2528', '#ff5a3c', '#ffb930', '#3d8f5f', '#2f7fd1', '#e8669f', '#8a5a2b', '#fffaf0']; let c = INK[0], w = 6, pts = [], fresh = false, last, strokes = [];
+    const INK = ['#0b0b0e', '#ff5d5d', '#ffc53d', '#3d8f5f', '#2f7fd1', '#e8669f', '#8a5a2b', '#ffffff']; let c = INK[0], w = 6, pts = [], fresh = false, last, strokes = [];
     const cv = h('canvas.draw'), g = cv.getContext('2d'); const flush = throttle(() => { if (pts.length) { game({ p: pts, c, w, new: fresh || undefined }); pts = []; fresh = false; } });
     const inks = h('div.inks', {}, INK.map((k, n) => h('button' + (n ? '' : '.on'), { 'aria-label': n === 7 ? 'Eraser' : 'Colour ' + (n + 1), style: { '--c': k }, onclick: e => { c = k; w = n === 7 ? 34 : 6; inks.querySelector('.on')?.classList.remove('on'); e.currentTarget.classList.add('on'); } })));
     body.append(cv, inks, h('div.trio', {}, h('button.soft', { onclick: () => { strokes.pop(); game({ x: 'undo' }); redraw(); } }, 'Undo'), h('button.soft', { onclick: () => { strokes = []; game({ x: 'clear' }); redraw(); } }, 'Clear'), h('button.soft', { onclick: () => game({ x: 'skip' }) }, 'New word')));

@@ -1,15 +1,12 @@
-@font-face{font-family:Unbounded;src:url(../vendor/unbounded.woff2) format("woff2");font-weight:200 900;font-display:swap}
-@font-face{font-family:Figtree;src:url(../vendor/figtree.woff2) format("woff2");font-weight:300 900;font-display:swap}
-:root{--bg:#0b2528;--bg2:#123539;--line:#24494d;--ink:#fbeed3;--dim:#a9bdb4;--red:#ff5a3c;--gold:#ffb930;--mint:#6fdcb8;--sky:#5bb8f2;
+@font-face{font-family:Geist;src:url(../vendor/geist.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root{--bg:#09090b;--bg2:#17171a;--bg3:#222226;--line:#2c2c32;--ink:#f4f4f5;--dim:#9a9aa3;
  --t:env(safe-area-inset-top,0px);--r:env(safe-area-inset-right,0px);--b:env(safe-area-inset-bottom,0px);--l:env(safe-area-inset-left,0px);color-scheme:dark}
 *{box-sizing:border-box;min-width:0;margin:0;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
-html,body{height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg);color:var(--ink);font:500 16px/1.4 Figtree,system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg);color:var(--ink);font:450 16px/1.4 Geist,system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 button,input,select{font:inherit;color:inherit}
 button{border:0;background:none;padding:0;touch-action:manipulation;cursor:pointer}
 input{-webkit-user-select:text;user-select:text}
-h1,h2,h3,.disp{font-family:Unbounded,Figtree,sans-serif;font-weight:750;line-height:1.08;letter-spacing:-.02em}
-.bars{display:flex;flex-direction:column}
-.bars i{display:block;height:var(--h,14px)}
-.bars i:nth-child(1){background:var(--red)}.bars i:nth-child(2){background:var(--gold)}.bars i:nth-child(3){background:var(--mint)}.bars i:nth-child(4){background:var(--sky)}
-:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+h1,h2,h3{font-weight:600;line-height:1.06;letter-spacing:-.035em}
+svg{display:block}
+:focus-visible{outline:2px solid var(--ink);outline-offset:3px}

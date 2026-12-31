@@ -48,16 +48,16 @@ export default function hockey(host) {
       const f = Math.pow(.72, dt); puck.vx *= f; puck.vy *= f;
       trail.push([puck.x, puck.y]); if (trail.length > 14) trail.shift();
     }
-    host.clear('#0b2528');
-    host.box(M, top, W - M * 2, bottom - top, 40, '#fbeed3');
-    g.strokeStyle = '#ff5a3c'; g.lineWidth = 7; g.beginPath(); g.moveTo(W / 2, top); g.lineTo(W / 2, bottom); g.moveTo(W / 2 + 105, mid()); g.arc(W / 2, mid(), 105, 0, 7); g.stroke();
-    for (const x of [M, W - M]) { g.strokeStyle = '#5bb8f2'; g.beginPath(); g.arc(x, mid(), 170, x > 99 ? Math.PI / 2 : -Math.PI / 2, x > 99 ? Math.PI * 1.5 : Math.PI / 2); g.stroke(); g.fillStyle = '#0b2528'; g.fillRect(x - 9, mid() - 120, 18, 240); }
-    trail.forEach(([x, y], i) => { g.globalAlpha = i / 60; host.disc(x, y, P * (.4 + i / 24), '#0b2528'); }); g.globalAlpha = 1;
-    host.disc(puck.x, puck.y, P, '#0b2528'); host.disc(puck.x, puck.y, P * .55, '#ffb930');
-    for (const s of sides) { host.disc(s.x, s.y + 5, R, 'rgba(11,37,40,.25)'); host.disc(s.x, s.y, R, '#0b2528'); host.disc(s.x, s.y, R - 6, s.who.color); host.disc(s.x, s.y, R * .42, '#0b2528'); }
+    host.clear('#0b0b0e');
+    host.box(M, top, W - M * 2, bottom - top, 40, '#18181c');
+    g.strokeStyle = '#34343d'; g.lineWidth = 3; g.beginPath(); g.moveTo(W / 2, top); g.lineTo(W / 2, bottom); g.moveTo(W / 2 + 105, mid()); g.arc(W / 2, mid(), 105, 0, 7); g.stroke();
+    for (const x of [M, W - M]) { g.beginPath(); g.arc(x, mid(), 170, x > 99 ? Math.PI / 2 : -Math.PI / 2, x > 99 ? Math.PI * 1.5 : Math.PI / 2); g.stroke(); g.fillStyle = '#0b0b0e'; g.fillRect(x - 9, mid() - 120, 18, 240); }
+    trail.forEach(([x, y], i) => { g.globalAlpha = i / 60; host.disc(x, y, P * (.4 + i / 24), '#ffffff'); }); g.globalAlpha = 1;
+    host.disc(puck.x, puck.y, P, '#ffffff');
+    for (const s of sides) { host.disc(s.x, s.y + 5, R, 'rgba(11,37,40,.25)'); host.disc(s.x, s.y, R, '#0b0b0e'); host.disc(s.x, s.y, R - 6, s.who.color); host.disc(s.x, s.y, R * .42, '#0b0b0e'); }
     sides.forEach((s, i) => { host.text(s.who.name, i ? W - 60 : 96, 50, 26, s.who.color, i ? 'right' : 'left'); host.text(score[i], W / 2 + (i ? 70 : -70), 52, 54); });
     burst = burst.filter(b => (b.t -= dt) > 0); for (const b of burst) { b.x += b.vx * dt; b.y += b.vy * dt; g.globalAlpha = b.t; host.disc(b.x, b.y, 9, b.c); } g.globalAlpha = 1;
-    if (phase === 'over') { const w = sides[score[0] > score[1] ? 0 : 1]; host.box(W / 2 - 330, H / 2 - 90, 660, 180, 30, w.who.color); host.text(`${w.who.name} wins`, W / 2, H / 2, 56, '#0b2528'); }
+    if (phase === 'over') { const w = sides[score[0] > score[1] ? 0 : 1]; host.box(W / 2 - 330, H / 2 - 90, 660, 180, 30, w.who.color); host.text(`${w.who.name} wins`, W / 2, H / 2, 56, '#0b0b0e'); }
   }
   function goal(i) {
     score[i]++; [440, 554, 659, 880].forEach((f, n) => setTimeout(() => host.beep(f, .14, 'triangle', .14), n * 80));

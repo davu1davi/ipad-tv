@@ -1,12 +1,12 @@
 {
-  "name": "Couch TV",
-  "short_name": "Couch TV",
+  "name": "Couch",
+  "short_name": "Couch",
   "start_url": "index.html?tv",
   "scope": "./",
-  "display": "fullscreen",
+  "display": "browser",
   "orientation": "landscape",
-  "background_color": "#0b2528",
-  "theme_color": "#0b2528",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
   "icons": [
     { "src": "icons/tv-180.png", "sizes": "180x180", "type": "image/png" },
     { "src": "icons/tv-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }

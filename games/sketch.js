@@ -22,19 +22,19 @@ export default function sketch(host) {
   return {
     frame(dt) {
       const { g, W, H } = host;
-      if (phase === 'empty') { host.clear('#fbeed3'); host.text('Connect a phone to draw', W / 2, H / 2, 40, '#0b2528'); if (seats().length) round(); return; }
+      if (phase === 'empty') { host.clear('#f4f4f5'); host.text('Connect a phone to draw', W / 2, H / 2, 40, '#0b0b0e'); if (seats().length) round(); return; }
       if (!solo || phase === 'show') t -= dt;
       if (phase === 'draw' && !solo) { const s = shape(); if (s !== hint) { hint = s; pads(); } if (t <= 0) finish(null); }
       if (phase === 'show' && t <= 0) return round();
       const { x, y, s } = paper();
-      if (dirty) { dirty = false; host.clear('#123539'); host.box(x, y, s * 1.333, s, 18, '#fffaf0'); for (const k of strokes) for (let i = 1; i < k.p.length; i++) seg(k, i); }
-      g.fillStyle = '#123539'; g.fillRect(0, 0, x - 1, H); g.fillRect(0, 0, W, y - 1);
+      if (dirty) { dirty = false; host.clear('#1b1b20'); host.box(x, y, s * 1.333, s, 18, '#ffffff'); for (const k of strokes) for (let i = 1; i < k.p.length; i++) seg(k, i); }
+      g.fillStyle = '#1b1b20'; g.fillRect(0, 0, x - 1, H); g.fillRect(0, 0, W, y - 1);
       host.text(phase === 'show' ? word : solo ? 'Free drawing. Connect another phone to play.' : hint, W / 2, y / 2, phase === 'show' ? 38 : solo ? 24 : 34);
-      if (!solo) host.text(phase === 'show' ? '' : Math.ceil(t), x / 2, y + 40, 44, t < 12 ? '#ff5a3c' : '#ffb930');
-      seats().forEach((p, i) => { host.text(p.name, 26, y + 110 + i * 58, 20, p.color, 'left'); host.text(score.get(p.id) || 0, 26, y + 134 + i * 58, 18, '#fbeed3', 'left', 'Figtree', 700); });
-      g.fillStyle = '#123539'; g.fillRect(x + s * 1.333 + 1, 0, W, H);
-      guesses.slice(-7).forEach((q, i) => host.text(`${q.n}: ${q.w}`.slice(0, 22), x + s * 1.333 + 20, y + 30 + i * 34, 18, q.c, 'left', 'Figtree', 700));
-      if (phase === 'show') host.text(done, W / 2, H - 34, 26, '#ffb930');
+      if (!solo) host.text(phase === 'show' ? '' : Math.ceil(t), x / 2, y + 40, 44, t < 12 ? '#ff5d5d' : '#ffc53d');
+      seats().forEach((p, i) => { host.text(p.name, 26, y + 110 + i * 58, 20, p.color, 'left'); host.text(score.get(p.id) || 0, 26, y + 134 + i * 58, 18, '#f4f4f5', 'left', 'Geist', 700); });
+      g.fillStyle = '#1b1b20'; g.fillRect(x + s * 1.333 + 1, 0, W, H);
+      guesses.slice(-7).forEach((q, i) => host.text(`${q.n}: ${q.w}`.slice(0, 22), x + s * 1.333 + 20, y + 30 + i * 34, 18, q.c, 'left', 'Geist', 700));
+      if (phase === 'show') host.text(done, W / 2, H - 34, 26, '#ffc53d');
     },
     resize() { dirty = true; }, join() { if (phase === 'draw') { if (solo && seats().length > 1) round(); else pads(); } },
     left(p) { if (phase === 'draw') round(); },
@@ -45,7 +45,7 @@ export default function sketch(host) {
         if (m.x === 'clear') { strokes = []; dirty = true; } else if (m.x === 'undo') { strokes.pop(); dirty = true; } else if (m.x === 'skip') round();
         else if (Array.isArray(m.p) && strokes.length < 900) {
           const pts = m.p.slice(0, 80).filter(q => Array.isArray(q) && q.every(Number.isFinite)); let k = strokes.at(-1);
-          if (m.new || !k) { k = { c: /^#[0-9a-f]{6}$/i.test(m.c) ? m.c : '#0b2528', w: Math.max(2, Math.min(40, +m.w || 6)), p: [] }; strokes.push(k); if (pts[0]) pts.unshift(pts[0]); }
+          if (m.new || !k) { k = { c: /^#[0-9a-f]{6}$/i.test(m.c) ? m.c : '#0b0b0e', w: Math.max(2, Math.min(40, +m.w || 6)), p: [] }; strokes.push(k); if (pts[0]) pts.unshift(pts[0]); }
           const from = Math.max(1, k.p.length); k.p.push(...pts); for (let i = from; i < k.p.length; i++) seg(k, i);
         }
       } else if (typeof m.w === 'string') {

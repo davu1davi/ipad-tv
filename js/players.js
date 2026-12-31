@@ -6,22 +6,31 @@ const script = src => new Promise((ok, no) => { const s = document.createElement
 const once = fn => { let p; return () => p ||= fn().catch(e => { p = null; throw e; }); };
 const loadYT = once(async () => { const ready = new Promise(r => (window.onYouTubeIframeAPIReady = r)); await script('https://www.youtube.com/iframe_api'); await ready; });
 const loadTwitch = once(() => script('https://player.twitch.tv/js/embed/v1.js'));
+const loadSp = once(async () => { const ready = new Promise(r => (window.onSpotifyIframeApiReady = api => { window.SpotifyEmbeds = api; r(); })); await script('https://open.spotify.com/embed/iframe-api/v1'); await ready; });
 const loadHls = once(() => script('vendor/hls.js'));
 
 export class Deck {
   // on: { change, ended, error(text), tap(bool) }
   constructor(on) {
-    this.on = on; this.saver = true; this.item = null; this.muted = false; this.vol = 80;
+    this.on = on; this.saver = true; this.item = null; this.muted = false; this.vol = 100; this.volNote = null;
     this.video = $('#vid'); this.audio = $('#aud');
-    this.video.volume = .5; this.canVol = this.video.volume === .5; this.video.volume = 1; // iPads keep volume on the side buttons
-    for (const el of [this.video, this.audio]) {
+    this.video.volume = .5; this.canVol = this.video.volume === .5; this.video.volume = 1; // iPads ignore this and only listen to the side buttons
+    if (location.hostname === 'localhost' && /novol/.test(location.search)) this.canVol = false;
+    // So on an iPad there is a second pair of players whose sound runs through a volume control of our own.
+    this.loud = this.canVol ? [] : [this.video, this.audio].map(el => { const c = el.cloneNode(); c.id += '2'; c.crossOrigin = 'anonymous'; c.hidden = true; el.after(c); return c; });
+    for (const el of [this.video, this.audio, ...this.loud]) {
       for (const e of ['play', 'pause', 'playing', 'waiting', 'durationchange', 'seeked']) el.addEventListener(e, () => this.el === el && this.changed(e));
       el.addEventListener('ended', () => this.el === el && this.on.ended());
       el.addEventListener('error', () => this.el === el && el.getAttribute('src') && this.fail());
     }
   }
   unlock() { // called from a real tap, so later plays may start from a phone
-    for (const el of [this.video, this.audio]) { el.load(); el.play().catch(() => {}); }
+    for (const el of [this.video, this.audio, ...this.loud]) { el.load(); el.play().catch(() => {}); }
+  }
+  wire(ac) { // our own volume control, once there is an audio engine to run it
+    if (this.gain || !ac || this.canVol) return;
+    this.ac = ac; this.gain = ac.createGain(); this.gain.connect(ac.destination);
+    for (const el of this.loud) ac.createMediaElementSource(el).connect(this.gain);
   }
   changed(e) { if (e === 'playing') { this.started = true; clearTimeout(this.watch); } this.on.change(); }
   fail(why) { if (!this.item) return; const t = this.item.t; this.stop(); this.on.error(why || `${t} is not on air right now`); }
@@ -34,16 +43,20 @@ export class Deck {
     this.watch = setTimeout(() => this.turn === turn && !this.started && !this.tapping && this.fail(), 25000);
     try {
       if (item.k === 'hls') await this.stream(item.url, turn);
-      else if (item.k === 'file') this.direct(this.video, item.url);
-      else if (item.k === 'radio') this.direct(this.audio, item.url);
-      else if (item.k === 'ia') { const url = await this.archive(item.ia); if (this.turn === turn) this.direct(this.video, url); }
+      else if (item.k === 'file') await this.direct(this.video, item.url, turn);
+      else if (item.k === 'radio') await this.direct(this.audio, item.url, turn);
+      else if (item.k === 'ia') { const url = await this.archive(item.ia); if (this.turn === turn) await this.direct(this.video, url, turn); }
       else if (item.k === 'yt') await this.youtube(item, turn);
       else if (item.k === 'tw') await this.twitch(item, turn);
+      else if (item.k === 'sp') await this.spotify(item, turn);
       else if (item.k === 'vimeo') this.vimeo(item);
     } catch (e) { console.warn(e); if (this.turn === turn) this.fail(e.message); }
   }
-  direct(el, url) {
-    this.el = el; if (el === this.video) el.hidden = false;
+  async direct(el, url, turn) {
+    // Only servers that allow it can go through our volume control; the rest play the plain way.
+    if (turn && this.gain && this.ac.state === 'running' && await open(url)) el = this.loud[el === this.video ? 0 : 1];
+    if (turn && this.turn !== turn) return;
+    this.el = el; if (el.tagName === 'VIDEO') el.hidden = false;
     el.src = url; el.muted = this.muted; if (this.canVol) el.volume = this.vol / 100;
     el.play().catch(e => { if (e.name === 'NotAllowedError' && this.el === el) { this.tapping = true; this.on.tap(true); } });
   }
@@ -100,7 +113,7 @@ export class Deck {
         onAutoplayBlocked: () => this.silentStart(),
         onStateChange: ({ data }) => {
           if (this.kind !== 'yt') return;
-          if (data === 1) { this.started = true; clearTimeout(this.watch); clearTimeout(this.quiet); if (this.tapping && !this.yt.isMuted()) { this.tapping = false; this.on.tap(false); } }
+          if (data === 1) { if (!this.started) this.again(); this.started = true; clearTimeout(this.watch); clearTimeout(this.quiet); if (this.tapping && !this.yt.isMuted()) { this.tapping = false; this.on.tap(false); } }
           const list = this.item?.list && this.yt.getPlaylist?.();
           if (data === 0 && !(list && this.yt.getPlaylistIndex() < list.length - 1)) this.on.ended(); else this.on.change();
         },
@@ -129,10 +142,32 @@ export class Deck {
     const box = $('#twbox'); box.hidden = false; box.replaceChildren();
     const p = this.tw = new window.Twitch.Player('twbox', { ...(item.video ? { video: item.video } : { channel: item.ch }), width: '100%', height: '100%', parent: [location.hostname], muted: this.muted, autoplay: true });
     const T = window.Twitch.Player;
-    p.addEventListener(T.PLAYING, () => { if (this.tw !== p) return; this.twOn = true; this.changed('playing'); if (this.saver) { const q = p.getQualities?.().find(q => /^(480|360)p/.test(q.name)); if (q) p.setQuality(q.group); } });
+    p.addEventListener(T.PLAYING, () => { if (this.tw !== p) return; this.twOn = true; this.again(); this.changed('playing'); if (this.saver) { const q = p.getQualities?.().find(q => /^(480|360)p/.test(q.name)); if (q) p.setQuality(q.group); } });
     p.addEventListener(T.PAUSE, () => { if (this.tw !== p) return; this.twOn = false; this.on.change(); });
     p.addEventListener(T.OFFLINE, () => this.tw === p && this.fail(`${item.t} is offline right now`));
     p.addEventListener(T.ENDED, () => this.tw === p && this.on.ended());
+  }
+  async spotify(item, turn) {
+    await loadSp(); if (this.turn !== turn) return;
+    const box = $('#spbox'), img = box.querySelector('img'), slot = document.createElement('div');
+    box.hidden = false; box.style.setProperty('--c', item.c); img.hidden = !item.art; if (item.art) img.src = item.art;
+    $('#sphost').replaceChildren(slot);
+    this.spPos = this.spDur = 0; this.spOn = false; this.started = false;
+    window.SpotifyEmbeds.createController(slot, { uri: 'spotify:' + item.uri.replace('/', ':'), width: '100%', height: '100%', theme: 'dark' }, c => {
+      if (this.turn !== turn) return c.destroy();
+      this.sp = c;
+      c.addListener('ready', () => {
+        clearTimeout(this.watch); c.play(); this.on.change(); $('#tune').classList.add('off');
+        // Same rule as YouTube: the very first sound may need one touch on the iPad.
+        this.quiet = setTimeout(() => { if (this.turn === turn && !this.started) { this.tapping = true; this.on.tap(true); } }, 4000);
+      });
+      c.addListener('playback_update', ({ data }) => {
+        if (this.turn !== turn) return;
+        this.spOn = !data.isPaused; this.spPos = data.position / 1000; this.spDur = data.duration / 1000;
+        if (this.spOn && data.position > 0) { clearTimeout(this.quiet); this.started = true; if (this.tapping) { this.tapping = false; this.on.tap(false); } }
+        const now = Math.floor(data.position / 4000) + this.spOn; if (now !== this.spLast) { this.spLast = now; this.on.change(); }
+      });
+    });
   }
   vimeo(item) {
     const box = $('#twbox'); box.hidden = false;
@@ -157,31 +192,48 @@ export class Deck {
     if (this.ytUp) return [1, 3].includes(this.yt.getPlayerState());
     if (this.kind === 'tw') return !!this.twOn;
     if (this.kind === 'vimeo') return this.vmOn;
+    if (this.kind === 'sp') return !!this.spOn;
     return !!this.el && !this.el.paused;
   }
-  get pos() { return (this.ytUp ? this.yt.getCurrentTime() : this.kind === 'tw' ? this.tw?.getCurrentTime?.() : this.kind === 'vimeo' ? this.vmPos : this.el?.currentTime) || 0; }
+  get pos() { return (this.ytUp ? this.yt.getCurrentTime() : this.kind === 'tw' ? this.tw?.getCurrentTime?.() : this.kind === 'vimeo' ? this.vmPos : this.kind === 'sp' ? this.spPos : this.el?.currentTime) || 0; }
   get dur() {
-    const d = this.ytUp ? this.yt.getDuration() : this.kind === 'tw' ? (this.item?.video ? this.tw?.getDuration?.() : 0) : this.kind === 'vimeo' ? this.vmDur : this.el?.duration;
+    const d = this.ytUp ? this.yt.getDuration() : this.kind === 'tw' ? (this.item?.video ? this.tw?.getDuration?.() : 0) : this.kind === 'vimeo' ? this.vmDur : this.kind === 'sp' ? this.spDur : this.el?.duration;
     return Number.isFinite(d) ? d || 0 : 0; // 0 means live
   }
   get title() { return (this.ytUp && this.started && this.yt.getVideoData?.()?.title) || this.item?.t || ''; }
-  play() { if (this.ytUp) this.yt.playVideo(); else if (this.kind === 'tw') this.tw?.play(); else if (this.kind === 'vimeo') this.vmSend('play'); else this.el?.play().catch(() => {}); }
-  pause() { if (this.ytUp) this.yt.pauseVideo(); else if (this.kind === 'tw') this.tw?.pause(); else if (this.kind === 'vimeo') this.vmSend('pause'); else this.el?.pause(); }
+  play() { if (this.ytUp) this.yt.playVideo(); else if (this.kind === 'tw') this.tw?.play(); else if (this.kind === 'vimeo') this.vmSend('play'); else if (this.kind === 'sp') this.spPos ? this.sp?.resume() : this.sp?.play(); else this.el?.play().catch(() => {}); }
+  pause() { if (this.ytUp) this.yt.pauseVideo(); else if (this.kind === 'tw') this.tw?.pause(); else if (this.kind === 'vimeo') this.vmSend('pause'); else if (this.kind === 'sp') this.sp?.pause(); else this.el?.pause(); }
   toggle() { this.playing ? this.pause() : this.play(); }
   seek(t) {
     if (!this.dur) return; t = Math.max(0, Math.min(this.dur - 1, t));
-    if (this.ytUp) this.yt.seekTo(t, true); else if (this.kind === 'tw') this.tw.seek(t); else if (this.kind === 'vimeo') this.vmSend('setCurrentTime', t); else this.el.currentTime = t;
+    if (this.ytUp) this.yt.seekTo(t, true); else if (this.kind === 'tw') this.tw.seek(t); else if (this.kind === 'vimeo') this.vmSend('setCurrentTime', t); else if (this.kind === 'sp') this.sp?.seek(t); else this.el.currentTime = t;
     this.on.change();
   }
   mute(m) {
-    this.muted = m; this.video.muted = this.audio.muted = m;
+    this.muted = m; for (const el of [this.video, this.audio, ...this.loud]) el.muted = m;
     if (this.yt?.mute) m ? this.yt.mute() : this.yt.unMute();
     if (this.kind === 'tw') this.tw?.setMuted(m);
     if (this.kind === 'vimeo') this.vmSend('setVolume', m ? 0 : 1);
     this.on.change();
   }
-  volume(v) {
-    this.vol = Math.max(0, Math.min(100, v)); if (this.muted) this.mute(false);
+  again() { if (!this.canVol && this.vol < 100) this.volume(this.vol); } // a new video starts at full volume, so set ours again
+  // Inside YouTube and Twitch players only the Couch helper can reach the sound.
+  ask() {
+    const f = (this.kind === 'yt' ? $('#ytbox') : $('#twbox')).querySelector('iframe'); if (!f || !document.documentElement.dataset.couchHelper) return 'helper';
+    return new Promise(done => {
+      const hear = e => { if (e.source === f.contentWindow && e.data?.couch === 'vol') end(e.data.note || null); }, end = n => { removeEventListener('message', hear); clearTimeout(t); done(n); }, t = setTimeout(() => end('locked'), 1500);
+      addEventListener('message', hear); f.contentWindow.postMessage({ couch: 'vol', v: this.vol }, new URL(f.src).origin);
+    });
+  }
+  async volume(v) {
+    this.vol = Math.max(0, Math.min(100, Math.round(v))); if (this.muted) this.mute(false);
+    if (!this.canVol) {
+      if (this.gain) this.gain.gain.value = (this.vol / 100) ** 1.6;
+      const turn = this.turn;
+      const note = !this.item || this.loud.includes(this.el) ? null : ['yt', 'tw'].includes(this.kind) && !this.el ? await this.ask() : 'locked';
+      if (this.turn === turn) { this.volNote = note; this.on.change(); }
+      return;
+    }
     this.video.volume = this.audio.volume = this.vol / 100; this.yt?.setVolume?.(this.vol);
     if (this.kind === 'tw') this.tw?.setVolume(this.vol / 100); if (this.kind === 'vimeo') this.vmSend('setVolume', this.vol / 100);
     this.on.change();
@@ -192,18 +244,21 @@ export class Deck {
     return false;
   }
   stop(keep) {
-    clearTimeout(this.watch); clearTimeout(this.quiet); this.turn = null;
+    clearTimeout(this.watch); clearTimeout(this.quiet); this.turn = null; this.volNote = null;
     if (this.tapping) { this.tapping = false; this.on.tap(false); }
     const el = this.el; this.el = null;
     this.hls?.destroy(); this.hls = null;
     if (el) { el.pause(); el.removeAttribute('src'); el.load(); }
     if (this.yt?.stopVideo) this.yt.stopVideo();
     if (this.vmHear) { removeEventListener('message', this.vmHear); this.vmHear = null; }
+    if (this.sp) { this.sp.destroy(); this.sp = null; this.spOn = false; $('#sphost').replaceChildren(); }
     this.tw = null; this.twOn = false; $('#twbox').replaceChildren();
     this.item = null; this.kind = null; this.started = false;
     if (!keep) { document.querySelectorAll('.surface').forEach(s => (s.hidden = true)); this.on.change(); }
   }
 }
+
+async function open(url) { const c = new AbortController(), t = setTimeout(() => c.abort(), 2000); try { const r = await fetch(url, { signal: c.signal }); return r.ok; } catch { return false; } finally { clearTimeout(t); c.abort(); } }
 
 // Data saver for live TV: read the stream's menu of qualities and take the best one at or under ~540p.
 async function lighter(url) {
