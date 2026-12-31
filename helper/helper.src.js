@@ -163,7 +163,7 @@ async function onSite() {
   const toggle = () => { const v = video(); if (!v) return; v.paused ? start(v) : v.pause(); setTimeout(push, 200); };
   const SKIP = /^(skip (intro|recap|credits|ad|ads)|skip|next episode|continue watching|keep watching|play next.*)$/i;
 
-  async function leave(pending) { if (gone) return; gone = true; clearInterval(timer); link.all({ t: '$move' }); try { sessionStorage.removeItem('couch.sid'); } catch {} await save({ pending, at: Date.now() }); setTimeout(() => { location.href = COUCH.test(s.home) ? s.home : 'https://raw.githack.com/davu1davi/ipad-tv/main/index.html?tv'; }, 80); }
+  async function leave(pending) { if (gone) return; gone = true; clearInterval(timer); link.all({ t: '$move' }); try { sessionStorage.removeItem('couch.sid'); } catch {} await save({ pending, at: Date.now() }); setTimeout(() => { location.href = COUCH.test(s.home) ? s.home : 'https://raw.githack.com/davu1davi/ipad-tv/main/v2/index.html?tv'; }, 80); }
   function back() {
     if (browse && watching(video())) { browse = false; at = null; ring.classList.remove('on'); return; }
     if (location.pathname === s.start) return leave();
