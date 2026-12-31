@@ -1,4 +1,4 @@
-import { $, h, icon, store, clock, dark, webURL, drawQR } from './ui.js';
+import { $, h, icon, store, clock, dark, webURL, drawQR, keepUp, VERSION } from './ui.js';
 import QR from '../vendor/qr.mjs';
 import { ROWS, SHELVES, find, movies, youtube, fromLink } from './catalog.js';
 import { LOGOS } from './logos.js';
@@ -270,7 +270,7 @@ function drawMore() {
     h('h3', {}, 'Add a channel list'), field('Link to an .m3u playlist', '', '', i => { const x = webURL(i.value.trim()); if (!x) return note('That is not a link'); send({ t: 'm3u', url: x }); i.value = ''; note('Adding those channels'); }),
     h('h3', {}, 'YouTube search'), h('p', {}, s.key ? 'On. Search any video from the Search tab.' : 'Off. Turn it on once to find and play YouTube videos inside Couch.'), h('a.soft', { href: '../youtube.html' }, s.key ? 'Change the key' : 'Turn on YouTube search'),
     h('h3', {}, 'Phones connected'), h('p', {}, (s.people || []).map(p => p.name).join(', ') || 'None yet'),
-    h('button.soft', { onclick: () => { link?.close(); link = null; $('#app').hidden = true; $('#join').hidden = false; $('#join h1').textContent = 'Connect to your TV'; } }, 'Change name or TV')].flat().filter(Boolean));
+    h('button.soft', { onclick: () => { link?.close(); link = null; $('#app').hidden = true; $('#join').hidden = false; $('#join h1').textContent = 'Connect to your TV'; } }, 'Change name or TV'), h('p', {}, `Couch version ${VERSION}`)].flat().filter(Boolean));
 }
 // This phone can show the code itself, so nobody has to look for it on the TV.
 function addPhone() {
@@ -362,4 +362,4 @@ const PADS = {
 
 go('remote');
 if (code.length === 6 && name) connect(); else $('#join').hidden = false;
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+keepUp(() => !state?.now);

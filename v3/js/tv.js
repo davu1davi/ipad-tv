@@ -1,4 +1,4 @@
-import { $, h, icon, store, clock, dark, webURL, PLAYER_COLORS, drawQR } from './ui.js';
+import { $, h, icon, store, clock, dark, webURL, PLAYER_COLORS, drawQR, keepUp, VERSION } from './ui.js';
 import { SHELVES, find, parseM3U } from './catalog.js';
 import { LOGOS } from './logos.js';
 import { TvLink, RemoteLink, rid, cleanCode } from './link.js';
@@ -422,6 +422,7 @@ function key(k, who) {
 }
 const KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', ' ': 'ok', Escape: 'back', Backspace: 'back' };
 addEventListener('keydown', e => { const k = KEYS[e.key]; if (!k || $('#power')) return; e.preventDefault(); wakeUp(); key(k, { id: 'tv', name: 'TV' }); });
+$('#ver').textContent = 'v' + VERSION;
 $('#leave').append(icon('home', 24)); $('#leave').onclick = goHome;
 $('#stage').addEventListener('click', e => { if (e.target.id !== 'leave') { wakeUp(); osd(); if (deck.tapping && deck.el) { deck.tapping = false; $('#tapnote').hidden = true; deck.play(); } } });
 
@@ -471,4 +472,4 @@ addEventListener('couch-pending', () => { let it; try { it = valid(JSON.parse(do
 if (brought) { const it = valid(brought); if (it) setTimeout(() => open(it), 300); }
 addEventListener('pageshow', e => { if (e.persisted) location.reload(); }); // Safari's own back button
 document.documentElement.dataset.couchReady = 1; dispatchEvent(new Event('couch-ready'));
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+keepUp(() => layer === 'home' && !over);
