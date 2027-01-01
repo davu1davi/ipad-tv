@@ -132,3 +132,51 @@ video#mir{object-fit:contain}
 .touch{position:fixed;z-index:46;width:56px;height:56px;margin:-28px;border-radius:50%;border:3px solid #fff;pointer-events:none;animation:touch .45s ease-out forwards}@keyframes touch{from{transform:scale(.35);opacity:.95}to{transform:scale(1.15);opacity:0}}
 #cast,#still{touch-action:none}
 .tile .more{display:grid;justify-items:center;gap:9px;font-size:clamp(17px,calc(1.5*var(--w)),20px);letter-spacing:-.03em}
+
+/* ---------- finish: how light falls and what things are made of ---------- */
+:root{--ease:cubic-bezier(.2,.85,.25,1);--edge:inset 0 1px 0 rgba(255,255,255,.1),inset 0 0 0 1px rgba(255,255,255,.035)}
+/* Two lights in the colour of the choice: a key light from the top right, a faint one bouncing off the floor. They drift, slowly. */
+#glow{overflow:hidden}#glow i{inset:-9%;transition:opacity 1s ease;background:radial-gradient(58% 78% at 80% 2%,var(--c),transparent 72%),radial-gradient(46% 40% at 6% 104%,var(--c),transparent 74%);background:radial-gradient(34% 44% at 82% 0%,color-mix(in oklab,var(--c) 72%,#fff),transparent 74%),radial-gradient(66% 86% at 80% 2%,var(--c),transparent 72%),radial-gradient(50% 44% at 4% 106%,color-mix(in oklab,var(--c) 62%,#1b2a6b),transparent 74%);animation:drift 19s ease-in-out infinite alternate}
+#glow i:last-of-type{animation-duration:26s;animation-direction:alternate-reverse}
+#glow i.on{opacity:.58}
+@keyframes drift{from{transform:translate3d(-2.5%,-1.5%,0) scale(1)}to{transform:translate3d(3%,2.5%,0) scale(1.07)}}
+/* A breath of film grain. It also keeps soft light from showing as stripes. */
+#glow::after,#launch::before,#pair::before,#tune::before,#power::after{content:"";position:absolute;inset:0;background:url(../icons/grain.png);opacity:.16;pointer-events:none}
+#launch,#pair,#tune{background:radial-gradient(38% 50% at 84% -4%,color-mix(in oklab,var(--c,#33333a) 70%,#fff),transparent 72%),radial-gradient(90% 105% at 84% 0%,var(--c,#33333a),transparent 70%),radial-gradient(60% 46% at 0% 108%,color-mix(in oklab,var(--c,#33333a) 40%,transparent),transparent 74%),var(--bg)}
+#launch>*,#pair>*,#tune>*{position:relative}#launch>.x{position:absolute}
+#launch{animation:none}#launch>h1,#launch>p,#launch>.go,#launch>form{animation:rise-in .55s .08s var(--ease) backwards}#launch>p{animation-delay:.15s}#launch>.go,#launch>form{animation-delay:.22s}
+@keyframes rise-in{from{opacity:0;transform:translateY(22px)}}
+/* Tiles: smoked glass holding a little of their own colour, with light along the top edge. The chosen one is lit from inside. */
+.tile .pic{border-radius:18px;background:#17171b;background:radial-gradient(130% 130% at 100% 0%,color-mix(in oklab,var(--c) 30%,#1e1e23),#151518 72%);box-shadow:var(--edge),0 12px 26px -14px #000;transition:transform .38s cubic-bezier(.22,1.35,.36,1),box-shadow .3s}
+.tile .pic::before{content:"";position:absolute;inset:0;opacity:0;transition:opacity .22s;background:linear-gradient(104deg,transparent 42%,rgba(255,255,255,.42) 50%,transparent 58%) 130% 0/260% 100% no-repeat,var(--c);background:linear-gradient(104deg,transparent 42%,rgba(255,255,255,.42) 50%,transparent 58%) 130% 0/260% 100% no-repeat,radial-gradient(120% 150% at 88% -20%,color-mix(in oklab,var(--c) 66%,#fff),transparent 62%),linear-gradient(165deg,var(--c) 40%,color-mix(in oklab,var(--c) 72%,#000))}
+.tile .pic>*{position:relative}.tile .pic>img{position:absolute}
+.tile.on .pic{transform:scale(1.09);background-color:transparent;box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 0 0 1px rgba(255,255,255,.12),0 26px 60px -18px var(--c),0 10px 26px -12px rgba(0,0,0,.7)}
+.tile.on .pic::before{opacity:1;animation:sheen .95s .06s ease-out forwards}
+@keyframes sheen{to{background-position:-60% 0,0 0,0 0}}
+.tile.round.on .pic,.tile.square.on .pic,.tile.k-scene.on .pic,.tile.shot.on .pic{box-shadow:0 0 0 3px var(--ink),0 0 0 7px rgba(0,0,0,.35),0 26px 60px -16px var(--c)}
+.k-scene .pic::before{display:none}.k-scene .word{position:relative}
+.row{opacity:.42;transition:opacity .4s}.row h3{letter-spacing:-.02em}
+/* The mark beside the title stands in that light. */
+#face svg.mark{filter:drop-shadow(0 22px 44px rgba(0,0,0,.45))}#face>*{animation:mark-in .6s var(--ease)}
+@keyframes mark-in{from{opacity:0;transform:translateY(16px) scale(.93)}}
+#face img{border-radius:22px;box-shadow:var(--edge),0 34px 80px -10px rgba(0,0,0,.65)}
+#htitle{letter-spacing:-.055em}#time{font-size:22px;letter-spacing:-.02em}#ver{opacity:.6;font-size:13px}
+.chip::before{box-shadow:0 0 12px var(--c)}
+.toast{background:linear-gradient(rgba(52,52,58,.97),rgba(30,30,34,.97));box-shadow:var(--edge),0 18px 44px -12px rgba(0,0,0,.8)}.toast::before{box-shadow:0 0 12px var(--c)}
+#launch .go,#launch form .go,#mirror button,#second button,#offer{background:linear-gradient(#fff,#dcdce3);box-shadow:0 16px 40px -14px rgba(0,0,0,.7)}
+#ctl button{box-shadow:var(--edge),0 18px 44px -12px rgba(0,0,0,.8)}#ctl button:nth-child(3){background:linear-gradient(#fff,#d6d6de)}
+#leave{box-shadow:var(--edge)}
+#bar i{box-shadow:0 0 18px rgba(255,255,255,.45)}
+/* First thing anyone sees. */
+#power{transition:opacity .6s,transform .8s var(--ease)}#power.go{transform:scale(1.08);transition:opacity .5s,transform .8s var(--ease)}
+#power::before{background:radial-gradient(circle,#6d7cf2 0,#3b3fb4 20%,#2b2d7a 36%,transparent 67%)}
+#power strong{background:linear-gradient(100deg,#f4f4f5 42%,#9fa8ff 50%,#f4f4f5 58%) 120% 0/300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:pass 6s 1s ease-in-out infinite;padding:0 .06em .08em}
+@keyframes pass{0%,55%{background-position:120% 0}100%{background-position:-20% 0}}
+@media (prefers-reduced-motion:reduce){#glow i{animation:none}}
+body.calm #glow i,#home[style*="hidden"] #glow i{animation-play-state:paused}
+/* Older iPads cannot mix colours: they keep the plain finish. */
+@supports not (color:color-mix(in oklab,red 50%,blue)){
+#glow i{background:radial-gradient(66% 86% at 80% 2%,var(--c),transparent 72%),radial-gradient(46% 40% at 6% 104%,var(--c),transparent 74%)}
+#launch,#pair,#tune{background:radial-gradient(90% 105% at 84% 0%,var(--c,#33333a),transparent 70%),var(--bg)}
+.tile .pic{background:#1a1a1e}.tile .pic::before{background:linear-gradient(104deg,transparent 42%,rgba(255,255,255,.42) 50%,transparent 58%) 130% 0/260% 100% no-repeat,var(--c)}
+}

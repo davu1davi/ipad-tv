@@ -98,7 +98,14 @@ function focus(r, c, jump) {
   track.scrollTo({ left: el.offsetLeft - track.children[0].offsetLeft - el.offsetWidth * 1.1, behavior });
   hero(); tellScreens();
 }
-let heroTimer;
+let heroTimer, calmTimer;
+const still = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
+// Whatever opens grows out of the tile it was behind; coming home, the room settles back.
+function bloom(el) {
+  const pic = $('.tile.on .pic'); if (still() || !pic || $('#home').style.visibility === 'hidden') return; const b = document.body.getBoundingClientRect(), k = b.width / document.body.offsetWidth || 1, r = pic.getBoundingClientRect(), W = document.body.offsetWidth, H = document.body.offsetHeight;
+  const l = (r.left - b.left) / k, t = (r.top - b.top) / k, w = r.width / k, hh = r.height / k; if (l + w < 0 || l > W || t > H || t + hh < 0) return;
+  el.animate([{ clipPath: `inset(${Math.max(0, t)}px ${Math.max(0, W - l - w)}px ${Math.max(0, H - t - hh)}px ${Math.max(0, l)}px round 18px)`, opacity: .4 }, { opacity: 1, offset: .3 }, { clipPath: 'inset(0px 0px 0px 0px round 0px)', opacity: 1 }], { duration: 460, easing: 'cubic-bezier(.3,.9,.25,1)' });
+}
 const anyone = () => [...people.values()].some(p => p.here);
 function hero() {
   clearTimeout(heroTimer);
@@ -111,6 +118,7 @@ function hero() {
     return;
   }
   if (!it) return;
+  if ($('#htitle').textContent !== it.t && still() === false) for (const [id, d] of [['#htitle', 0], ['#hsub', 40]]) $(id).animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 360, delay: d, fill: 'backwards', easing: 'cubic-bezier(.2,.85,.25,1)' });
   $('#htitle').textContent = it.t; $('#hsub').textContent = (it.g === 'outside' && sky ? `${sky.place}, ${sky.temp}° and ${WORDS(sky.code, sky.day).toLowerCase()}` : it.s) || '';
   heroTimer = setTimeout(() => { // wait for the thumb to rest before loading artwork
     if (it.art && webURL(it.art)) face.replaceChildren(h('img' + (it.round ? '.round' : ''), { src: it.art, alt: '', onerror: e => e.target.remove() }));
@@ -121,7 +129,8 @@ function hero() {
 }
 let lamp = 0;
 function shine(c) { // two layers of light that fade into each other
-  const g = $('#glow').children; if (g[lamp].dataset.c === c) return;
+  const g = $('#glow').children; document.body.classList.remove('calm'); clearTimeout(calmTimer); calmTimer = setTimeout(() => document.body.classList.add('calm'), 20000); // the light rests when nobody is choosing
+  if (g[lamp].dataset.c === c) return;
   lamp = 1 - lamp; g[lamp].dataset.c = c; g[lamp].style.setProperty('--c', c); g[lamp].classList.add('on'); g[1 - lamp].classList.remove('on');
 }
 const qr = () => drawQR(QR, `${remoteURL()}?tv=${code}`);
@@ -178,7 +187,7 @@ function goHome() {
   host.stop(); deck.stop(); now = null; closeOver(); show('home');
   link.all({ t: 'pad', pad: null }); drawRows(); push();
 }
-function show(l) { layer = l; $('#home').style.visibility = l === 'home' ? '' : 'hidden'; $('#stage').hidden = l !== 'stage'; veil(); }
+function show(l) { const was = layer; if (l === 'stage' && was === 'home') bloom($('#stage')); if (l === 'home' && was === 'stage' && !still()) $('#home').animate([{ opacity: 0, transform: 'scale(1.035)' }, { opacity: 1, transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.2,.85,.25,1)' }); layer = l; $('#home').style.visibility = l === 'home' ? '' : 'hidden'; $('#stage').hidden = l !== 'stage'; veil(); }
 let over = null, presser = null; // presser: the phone that pressed a button last
 let leaving = 0; // a site is loading: Home or Back still calls it off
 function closeOver() { if (leaving) { leaving = 0; launch.turn = null; window.stop(); dispatchEvent(new Event('couch-stay')); } over = null; $('#launch').hidden = $('#pair').hidden = true; veil(); }
@@ -202,7 +211,7 @@ async function launch(item) {
   if (item.go) { goHome(); const r = rows.findIndex(x => x.id === item.go); if (r >= 0) focus(r, 0); return; }
   const el = $('#launch'), url = webURL(item.url); if (!url) return;
   if (layer === 'stage') goHome();
-  over = 'launch'; el.dataset.t = item.t; el.hidden = false; el.style.setProperty('--c', item.c);
+  if (el.hidden) bloom(el); over = 'launch'; el.dataset.t = item.t; el.hidden = false; el.style.setProperty('--c', item.c);
   const turn = launch.turn = {};
   const ready = async () => { push(); const ok = await reach(url); if (launch.turn !== turn || over !== 'launch') return false; if (!ok) { closeOver(); toast(`No internet right now, so ${item.t} can't open`, '#ff5d5d'); push(); } return ok; };
   const mark = !helper() && store.get('mark', '') === code && !item.nomark, hand = !driven(url) && !mark && !anywhere(url), pc = device() === 'Computer'; // hand: a phone can't take over there
@@ -435,7 +444,7 @@ function mirrorScreen(m) {
   const crowd = JSON.stringify(m.people); if (crowd !== drawWho.last) { drawWho.last = crowd; people.clear(); for (const p of m.people) people.set(p.id, { ...p, here: true }); drawWho(); }
   if (m.over === 'pair') { if (over !== 'pair') showPair(); }
   else if (m.over === 'launch') {
-    over = 'launch'; const el = $('#launch'), it = find('app:' + m.item) || {}; el.hidden = false; el.style.setProperty('--c', it.c || '#33333a');
+    const el = $('#launch'); if (el.hidden) bloom(el); over = 'launch'; const it = find('app:' + m.item) || {}; el.hidden = false; el.style.setProperty('--c', it.c || '#33333a');
     el.replaceChildren(h('h1', {}, m.item || 'Another app'), h('p', {}, it.id ? 'This one can only show on the main screen. Copy protection stops it from being mirrored.' : 'Websites only show on the main screen.'));
   } else if (over) closeOver();
   const id = m.layer === 'stage' ? m.now?.id : '';
