@@ -451,6 +451,15 @@ async function onSite() {
   let trail = []; try { trail = JSON.parse(sessionStorage.getItem('couch.trail')) || []; } catch {}
   const nameOf = el => el.getAttribute('href')?.split('?')[0] || label(el);
   const again = () => { if (!trail.length) return; const list = choices(); for (let i = trail.length - 1; i >= 0; i--) { const same = list.filter(e => nameOf(e) === trail[i].n), far = e => Math.abs(box(e).y + scrollY - trail[i].y); if (same.length) return same.sort((a, b) => far(a) - far(b))[0]; } }; // the same show can sit in several rows
+  // Pages shift as pictures load, and Netflix redraws its rows now and then: keep the outline on the same title through both.
+  let held = null;
+  setInterval(() => {
+    if (!at || turning || gone) return;
+    if (at.isConnected) { const r = box(at); if (!r.w) return; if (!held || held.el !== at || held.x !== r.x || held.y !== r.y || held.w !== r.w) { if (held?.el === at) place(); held = { el: at, n: nameOf(at), x: r.x, y: r.y, w: r.w, left: 10 }; } return; }
+    if (!held?.n || held.left-- < 1) return;
+    const near = e => Math.hypot(box(e).x - held.x, box(e).y - held.y), el = choices().filter(e => nameOf(e) === held.n && near(e) < 220).sort((a, b) => near(a) - near(b))[0];
+    if (el) { at = el; held = null; try { if (!/^(INPUT|TEXTAREA)$/.test(el.tagName)) el.focus({ preventScroll: true }); } catch {} follow(); }
+  }, 300);
   function press(el) {
     if (trail.at(-1)?.n !== nameOf(el)) trail = [...trail, { n: nameOf(el), y: box(el).y + scrollY }].slice(-8); halted = false; try { sessionStorage.setItem('couch.trail', JSON.stringify(trail)); } catch {}
     if (/^(INPUT|TEXTAREA)$/.test(el.tagName)) { el.focus(); return push(); }
@@ -492,7 +501,15 @@ async function onSite() {
   }
   const wiggle = () => { const v = video(); if (v) for (const el of [v, v.parentElement]) if (el) { mouse(el, 'pointermove', PointerEvent); mouse(el, 'mousemove'); } };
   const toggle = () => { const v = video(); if (!v) return; halted = !v.paused; v.paused ? start(v) : v.pause(); setTimeout(push, 200); };
-  const SKIP = /^(skip (intro|recap|credits|ad|ads)|skip|next episode|continue watching|keep watching|play next.*)$/i;
+  const SKIP = /^(skip( (the )?(intro|recap|credits|ads?|opening|song))?|(watch |play )?next( episode)?( in .*| \d+.*)?|(yes,? )?(continue|keep|resume) (watching|playing)|(yes,? )?i.?m (still )?(watching|here)|play next.*)$/i;
+  // Skip Intro, Next Episode, Still watching? But not the small Next icon that sits among the controls: OK after a pause must only resume.
+  const offer = () => first(SKIPS) || [...deep(document, 'button,[role=button],a[href]')].find(el => { const l = label(el); return (SKIP.test(el.textContent.trim()) || SKIP.test(l) && !/next/i.test(l)) && !el.closest(NEXT) && shown(el); });
+  let offered = false;
+  setInterval(() => { // show that OK will press it
+    if (gone || !here.size) return; const b = !browse && watching(video()) && offer();
+    if (b) { const r = box(b); offered = true; ring.style.transform = `translate(${r.l - 3}px,${r.t - 3}px)`; ring.style.width = r.w + 6 + 'px'; ring.style.height = r.h + 6 + 'px'; ring.classList.add('on'); }
+    else if (offered) { offered = false; if (watching(video()) && !browse) ring.classList.remove('on'); }
+  }, 700);
 
   async function leave(pending) { if (gone) return; gone = true; clearInterval(timer); link.all({ t: '$move' }); try { sessionStorage.removeItem('couch.sid'); } catch {} await save({ pending, at: Date.now() }); const home = COUCH.test(s.home) ? s.home : 'https://davu1davi.github.io/ipad-tv/v3/index.html?tv'; setTimeout(() => { location.href = home + (MARK ? '#from=' + encodeURIComponent(JSON.stringify(pending || 0)) : ''); }, 80); }
   function back() {
@@ -510,7 +527,7 @@ async function onSite() {
     if (k === 'back') return back();
     const v = video();
     if (watching(v) && !browse) {
-      if (k === 'ok') { const b = first(SKIPS) || button(SKIP); return b ? press(b) : toggle(); }
+      if (k === 'ok') { const b = offer(); return b ? press(b) : toggle(); }
       if (k === 'left' || k === 'right') return jump(v, k === 'left' ? -10 : 10);
       browse = true; wiggle(); setTimeout(() => { at = null; move('down'); }, 250); return; // up or down: reach the player's own buttons
     }
@@ -527,7 +544,9 @@ async function onSite() {
     else if (m.c === 'seek' && v && isFinite(v.duration)) v.currentTime = Math.max(0, Math.min(v.duration - 1, +m.v || 0));
     else if (m.c === 'mute' && v) v.muted = !v.muted;
     else if (m.c === 'vol') { vol = Math.max(0, Math.min(100, m.to != null ? +m.to || 0 : vol + (+m.v || 0))); heard = v; mixer(v, vol).then(n => { volNote = n; if (!n) say(`Volume ${vol}%`, 1200); push(); }); }
-    else if (m.c === 'next') { const b = (wiggle(), first(SKIPS) || document.querySelector(NEXT) || button(/^(next|next episode|next video|skip (intro|recap|credits))\b/i)); b ? press(b) : say('No next episode here'); }
+    else if (m.c === 'next') {
+      wiggle(); const go = n => { const b = first(SKIPS) || document.querySelector(NEXT) || button(/^(next|next episode|next video|skip (intro|recap|credits))\b/i); if (b) press(b); else if (n) setTimeout(go, 250, n - 1); else say('No next episode here'); }; go(4); // the player's buttons take a moment to appear
+    }
     else if (m.c === 'stop') return leave();
     setTimeout(push, 250);
   }
