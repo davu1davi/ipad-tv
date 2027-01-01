@@ -230,6 +230,145 @@ class TvLink extends Link {
   all(m) { for (const id of this.peers.keys()) this.send(id, m); if (m.t === '$move') this.moved = now(); }
 }
 
+// ---- A remote: talks to one TV ----
+class RemoteLink extends Link {
+  constructor(code, id, hello, on) {
+    super(code, id); this.hello = hello; this.on = on; this.state = 'connecting'; this.pong = 0; this.tries = 0; this.sess = rid(6);
+    this.start(['p/' + id, 'all']);
+    let n = 0;
+    this.beat = setInterval(() => {
+      n++;
+      const quiet = now() - this.pong;
+      if (this.direct && quiet > 6000) { this.pc?.close(); this.direct = false; this.set('relay'); this.hi(); }
+      if (!this.direct && quiet > 5500) this.brokers?.forEach(b => b.probe());
+      this.dark = this.direct || this.online() ? 0 : (this.dark || 0) + 1;
+      if (this.dark > 1 && this.state !== 'connecting') this.set('lost'); // never say Connected when presses go nowhere
+      if (!this.direct && quiet > 9500 && n % 3 === 0) { if (this.state !== 'connecting') this.set('lost'); this.hi(); }
+      if (this.direct || n % 4 === 0) this.ping();
+      if (this.state === 'relay' && n % 25 === 0 && this.tries++ < 6) this.relay('tv', { t: '$rtc' });
+    }, 1000);
+    addEventListener('pagehide', () => this.relay('tv', { t: '$bye' }));
+  }
+  set(s) {
+    if (s === this.state) return; this.state = s; this.on.state?.(s);
+    if (s === 'relay' || s === 'direct') for (const x of (this.later || []).splice(0)) if (now() - x.at < 6000) this.send(x.m);
+  }
+  hi() { if (document.visibilityState === 'visible') this.relay('tv', { t: '$hi', s: this.sess, ...this.hello }); }
+  ping() { this.pingAt = performance.now(); this.send({ t: '$ping', n: this.pingAt }); }
+  onRelayUp() { if (!this.direct) this.hi(); }
+  onWake() { // was the phone just locked for a second, or is the channel really gone?
+    const at = now();
+    if (this.direct) { this.ping(); setTimeout(() => { if (this.pong < at) { this.direct = false; this.hi(); } }, 1200); }
+    else this.hi();
+  }
+  receive(_, m, direct) {
+    if (m.t === '$up') return this.hi();
+    if (m.t === '$move') { this.pc?.close(); this.direct = false; this.set('moving'); this.pong = Date.now(); return; } // the iPad is changing page
+    if (m.t === '$yo') { this.pong = Date.now(); if (!this.direct) this.set('relay'); return; }
+    if (m.t === '$pong') {
+      this.pong = Date.now(); const trip = performance.now() - m.n; this.rtt = Math.round(trip);
+      if (m.w && trip <= (this.best || Infinity) * 1.15) { this.best = trip; this.offset = m.w + trip / 2 - Date.now(); } else if (this.best) this.best *= 1.02; // quickest answers tell the time best
+      this.set(this.direct ? 'direct' : 'relay'); this.on.rtt?.(this.rtt); return;
+    }
+    if (m.t === '$sdp') return this.answer(m);
+    if (m.t === '$ice') { if (m.n === this.n) this.ready ? this.pc.addIceCandidate(m.c).catch(() => {}) : this.ice.push(m.c); return; }
+    this.pong = Date.now();
+    this.on.message(m);
+  }
+  async answer({ n, d }) {
+    if (RELAY_ONLY || !window.RTCPeerConnection) return;
+    this.pc?.close(); this.n = n; this.ice = []; this.ready = false; this.direct = false;
+    const pc = this.pc = new RTCPeerConnection({ iceServers: ICE });
+    pc.onicecandidate = e => e.candidate && this.relay('tv', { t: '$ice', n, c: e.candidate.toJSON() });
+    pc.ontrack = e => this.on.film?.(e.streams[0] || new MediaStream([e.track]));
+    pc.ondatachannel = ({ channel }) => {
+      const main = channel.label === 'main';
+      this[main ? 'ch' : 'fast'] = channel;
+      const change = () => {
+        if (this.pc !== pc || !main) return;
+        this.direct = channel.readyState === 'open';
+        if (this.direct) { this.pong = Date.now(); this.set('direct'); this.ping(); }
+        else { this.set('relay'); this.hi(); }
+      };
+      wire(channel, m => { if (this.pc === pc) this.receive('tv', m, true); }, change);
+      if (channel.readyState === 'open') change();
+    };
+    try {
+      await pc.setRemoteDescription(d);
+      this.ready = true; this.ice.splice(0).forEach(c => pc.addIceCandidate(c).catch(() => {}));
+      await pc.setLocalDescription(await pc.createAnswer());
+      this.relay('tv', { t: '$sdp', n, d: { type: 'answer', sdp: pc.localDescription.sdp } });
+    } catch {}
+  }
+  send(m) {
+    if (m.t[0] !== '$' && (this.state === 'moving' || this.state === 'lost')) { this.later = [...(this.later || []), { m, at: now() }].slice(-3); return; } // pressed while the TV changes page: deliver it on arrival
+    if (this.direct && this.ch?.readyState === 'open') this.ch.send(JSON.stringify(m)); else this.relay('tv', m);
+  }
+  // For joysticks: only the newest matters, so late or lost ones are dropped.
+  quick(m) {
+    m = { ...m, q: ++this.fastSeq };
+    if (this.direct && this.fast?.readyState === 'open') this.fast.send(JSON.stringify(m));
+    else this.relay('tv', m, true);
+  }
+  close() {
+    this.relay('tv', { t: '$bye' });
+    this.outQ.then(() => super.close());
+    this.pc?.close(); this.direct = false;
+  }
+}
+
+
+// ---- The second screen inside Netflix ----
+// This iPad is signed in to Netflix itself and plays its own copy. We only press play and pause and skip, so that it stays level with the main screen.
+function onFollow() {
+  const el = document.createElement('div'); el.style.cssText = 'all:initial;position:fixed;left:50%;top:24px;transform:translateX(-50%);max-width:86vw;padding:12px 22px;border-radius:24px;background:#f4f4f5;color:#09090b;font:550 18px system-ui,sans-serif;text-align:center;z-index:2147483647;pointer-events:none;opacity:0;transition:opacity .2s';
+  (document.body || root).append(el);
+  let t; const say = (text, ms = 4000) => { el.textContent = text; el.style.opacity = 1; clearTimeout(t); if (ms) t = setTimeout(() => (el.style.opacity = 0), ms); };
+  const home = COUCH.test(MARK.home) ? MARK.home : 'https://davu1davi.github.io/ipad-tv/';
+  if (!/(^|\.)netflix\.com$/.test(location.hostname)) return say('This works on Netflix only. Open Couch to see everything else.', 8000);
+  let id; try { id = sessionStorage.getItem('couch.fid'); if (!id) sessionStorage.setItem('couch.fid', id = rid(10)); } catch { id = rid(10); }
+  let w = null, asked = '', askedAt = 0, hold = 0, lag = .4, skipped = false, off = [], quieted = null, gone = false, told = false, tapped = false;
+  const path = u => { try { const x = new URL(u); return x.hostname.endsWith('netflix.com') && /^\/watch\/\d+$/.test(x.pathname) ? x.pathname : ''; } catch { return ''; } };
+  const link = new RemoteLink(MARK.code, id, { name: 'iPad', screen: true }, {
+    brokers: MARK.brokers,
+    message(m) {
+      if (gone) return;
+      if (m.t === 'scr' || m.t === 'state' && m.layer === 'ext' && m.ext !== 'Netflix') { gone = true; say('Back to Couch', 0); return setTimeout(() => { location.href = home; }, 300); } // the main screen left Netflix
+      if (m.t !== 'state' || m.layer !== 'ext') return;
+      if (!m.watch) return say('The computer needs the newest Couch add-on first. On your phone, tap More, then Update it.', 9000);
+      if (w && m.watch.u !== w.u) { off = []; told = false; }
+      w = m.watch;
+    },
+  });
+  const clock = () => Date.now() + (link.offset || 0), target = () => w.pos + (w.playing ? Math.max(0, clock() - w.at) / 1000 : 0);
+  const video = () => [...document.querySelectorAll('video')].filter(v => v.duration > 0).sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
+  addEventListener('pointerup', e => { if (!e.isTrusted || tapped) return; tapped = true; try { (root.requestFullscreen || root.webkitRequestFullscreen)?.call(root)?.catch?.(() => {}); } catch {} }, true);
+  say('Looking for the main screen', 0);
+  const tick = () => {
+    if (gone || !w) return;
+    const now = Date.now(), want = path(w.u), here = location.pathname.replace(/\/$/, ''), v = here.startsWith('/watch/') ? video() : null;
+    if (!want) { if (v && !v.paused) v.pause(); if (told !== 'wait') { told = 'wait'; say('Pick something on the main screen. It starts here too.', 6000); } return; }
+    if (!here.endsWith(want)) {
+      if (asked !== want) { asked = want; askedAt = now; say('Changing to the same show'); history.pushState(null, '', want); dispatchEvent(new PopStateEvent('popstate', { state: null })); } // without a full reload, which would need the bookmark again
+      return;
+    }
+    if (!v) { if (asked === want && now - askedAt > (document.querySelector('.watch-video video, video[src^="blob:"]') ? 30000 : 9000)) { askedAt = now + 1e9; say('Tap Couch in Favorites once more when it opens', 0); setTimeout(() => location.reload(), 1200); } else if (!asked && told !== 'who') { told = 'who'; say("Choose who's watching, if it asks", 9000); } return; }
+    if (v !== quieted) { quieted = v; v.muted = true; off = []; } // one sound in the car: the main screen's
+    if (w.playing === v.paused) { if (now < hold) return; hold = now + 900; off = []; w.playing ? v.play().catch(() => say('Tap the screen once to start', 6000)) : v.pause(); return; }
+    if (told !== 'on') { told = 'on'; say('In step with the main screen, sound comes from there' + (tapped ? '' : '. Tap once for full screen'), 5000); }
+    if (now < hold || v.seeking || v.readyState < 3 && w.playing) return;
+    const d = v.currentTime - target();
+    if (!w.playing) { if (Math.abs(d) > .5) { hold = now + 2000; netflixSeek({ by: -d }); } return; }
+    off.push(d); if (off.length > 4) off.shift(); if (off.length < (Math.abs(d) > 3 ? 2 : 4)) return;
+    const m = [...off].sort((a, b) => a - b)[off.length >> 1], big = Math.abs(m);
+    if (big > .8) { // skip, and learn how long a skip takes here
+      if (skipped && big < 8) lag = Math.max(0, Math.min(4, lag - m * .6));
+      skipped = big < 8; v.playbackRate = 1; hold = now + 2200; off = []; netflixSeek({ by: -m + lag }); if (!skipped) skipped = true;
+    } else v.playbackRate = big < .04 ? 1 : 1 - Math.max(-.08, Math.min(.08, m * .6)); // too small to notice
+  };
+  setInterval(tick, 250);
+  addEventListener('pagehide', () => { gone = true; });
+}
 
 // ---- Couch helper: lets the phone remote drive the streaming sites, inside Safari on the iPad. ----
 const root = document.documentElement;
@@ -589,13 +728,14 @@ async function onSite() {
 
   // ---------- the same link the TV uses ----------
   const COLORS = ['#ff5d5d', '#4da3ff', '#ffc53d', '#3dd68c', '#f076c0', '#a78bfa', '#5ad7d7', '#f4f4f5'];
-  const people = new Map((s.people || []).map(p => [p.id, p])), here = new Set();
+  const people = new Map((s.people || []).map(p => [p.id, p])), here = new Set(), screens = new Set();
   let named = ['', '']; // the show's name is only on screen now and then: remember it
   const title = () => { const box0 = calm && document.querySelector(NAMED), bits = box0 ? [...box0.querySelectorAll('h4,span')].filter(x => !x.children.length) : [], n = box0 && (bits.length ? bits : [box0]).map(x => x.textContent.trim()).filter(Boolean).join(', '); if (n) named = [location.pathname, n]; if (named[0] === location.pathname) return named[1].slice(0, 120); let t; try { t = navigator.mediaSession?.metadata?.title; } catch {} t ||= document.title.replace(/\s*[|•–-]\s*(Netflix|YouTube|Disney\+|Hulu|Prime Video|HBO Max|Max|Peacock|Paramount\+|Apple TV|Tubi|ESPN|Crunchyroll|Twitch|Spotify|TikTok).*$/i, '').trim(); return t && t !== s.name ? t.slice(0, 120) : s.name; };
   function state() {
     const v = video(), on = v && (watching(v) || v.tagName === 'AUDIO' || !v.paused) && !(v.muted && !watching(v)), n = x => (isFinite(x) ? x || 0 : 0), pw = field();
     return { t: 'state', layer: 'ext', ext: s.name, now: { id: 'ext:' + s.name, k: 'ext', t: on ? title() : s.name, s: s.name, c: s.c, playing: !!on && !v.paused, pos: on ? n(v.currentTime) : 0, dur: on ? n(v.duration) : 0, seek: !netflix || !!on && nf({}) },
       typing: typable() ? { v: typable().value, ph: typable().placeholder || 'Type here' } : undefined, secret: pin(pw) ? 'pin' : pw && !typable() && /^(password|email|tel)$/.test(pw.type) || undefined, tap: wanted || undefined,
+      watch: netflix ? { u: on && /^\/(\w\w(-\w\w)?\/)?watch\/\d+/.test(location.pathname) ? 'https://www.netflix.com/watch/' + location.pathname.match(/watch\/(\d+)/)[1] : '', playing: !!on && !v.paused && !v.seeking && v.readyState > 2, pos: on ? n(v.currentTime) : 0, at: Date.now() } : undefined, // for a second screen that plays its own copy
       helper: true, canFull: EXT || undefined, tvName: EXT ? 'Computer' : 'iPad', saver: s.saver, city: s.city, key: s.key, muted: !!v?.muted, vol, volNote, queue: [], people: [...here].map(id => people.get(id)) };
   }
   let last = '', heard = null; // the last player we set the volume on
@@ -603,13 +743,14 @@ async function onSite() {
   const link = new TvLink(s.code, {
     brokers: location.hostname === 'localhost' ? s.brokers : undefined, relayOnly: location.hostname === 'localhost' && !!s.brokers,
     hello(p, m) {
+      if (m.screen) { screens.add(p.id); return link.send(p.id, state()); }
       let who = people.get(p.id); if (!who) people.set(p.id, who = { id: p.id, color: COLORS.find(c => ![...people.values()].some(x => x.color === c)) || COLORS[0] });
       who.name = String(m.name || 'Phone').slice(0, 14); here.add(p.id);
       link.send(p.id, { t: 'you', color: who.color, name: who.name }); link.send(p.id, { t: 'pad', pad: null }); link.send(p.id, state());
     },
-    leave(p) { here.delete(p.id); },
+    leave(p) { here.delete(p.id); screens.delete(p.id); },
     message(p, m) {
-      if (gone) return;
+      if (gone || screens.has(p.id)) return;
       if (m.t === 'key') key(m.k); else if (m.t === 'cmd') command(m); else if (m.t === 'type') type(m); else if (m.t === 'react') react(String(m.e).slice(0, 8));
       else if (m.t === 'play' && m.item) leave(m.item);
       else if (['queue', 'save', 'm3u', 'photo', 'set'].includes(m.t)) say('Press Home first, then do that');
@@ -617,12 +758,14 @@ async function onSite() {
   });
   setInterval(() => { const v = video(); if (vol < 100 && v && v !== heard) { heard = v; mixer(v, vol); } if (gone || !here.size) return; const m = state(), sig = JSON.stringify([m.now.t, m.now.playing, m.typing?.ph, m.secret, m.tap, m.now.dur | 0]); if (sig !== last) push(); }, 1000);
   setInterval(() => { if (!gone && here.size) push(); }, 10000);
+  const tellScreens = () => { if (!gone && screens.size) { const m = state(); for (const id of screens) link.send(id, m); } };
+  setInterval(tellScreens, 1200); for (const e of ['play', 'playing', 'pause', 'seeking', 'seeked', 'waiting']) document.addEventListener(e, x => x.target === video() && tellScreens(), true);
   if (MARK) say('Your phone is in control', 3500);
   addEventListener('focusin', () => setTimeout(push, 50), true);
   addEventListener('scroll', () => at && place(), true); addEventListener('resize', () => at && place());
 }
 
 if (MARK && COUCH.test(location.href) && !/^\/_t\//.test(location.pathname)) { root.dataset.couchMark = '1'; dispatchEvent(new Event('couch-mark')); } // tried out on the setup page
-else if (window.top !== window) onFrame(); else if (COUCH.test(location.href) && !/^\/_t\//.test(location.pathname)) onCouch(); else onSite();
+else if (window.top !== window) onFrame(); else if (MARK && MARK.follow) onFollow(); else if (COUCH.test(location.href) && !/^\/_t\//.test(location.pathname)) onCouch(); else onSite();
 
 })();

@@ -303,7 +303,8 @@ function mirrorLink() {
     film: s => { const v = $('#mir'); v.srcObject = s; v.play().catch(() => {}); },
     message(m) {
       if (m.t === 'sync') { deck.hush(m.sound !== id); follower.set(m); follower.mirror(m); }
-      else if (m.t === 'scr') mirrorScreen(m);
+      else if (m.t === 'scr') { beside = ''; mirrorScreen(m); }
+      else if (m.t === 'state' && m.layer === 'ext') alongside(m);
       else if (m.t === 'lists') { mine.splice(0, mine.length, ...m.mine); recent = m.recent; spotItems = m.spot || []; drawRows(); }
       else if (m.t === 'toast') toast(m.text, m.color, m.key);
       else if (m.t === 'react') float(m.e);
@@ -315,6 +316,20 @@ function mirrorLink() {
   follower = new Follower(deck, () => Date.now() + (l.offset || 0), { load: () => { if (now?.k === 'radio') setTimeout(() => ($('#radio').hidden = false)); osd(6000); } });
   setInterval(() => { if (deck.item && !deck.silent && deck.started && ['sp', 'radio'].includes(deck.kind)) l.send({ t: 'spk', playing: deck.playing, pos: deck.pos, dur: deck.dur }); }, 1500);
   return l;
+}
+// Netflix can't be mirrored, but this screen can play its own copy, signed in like any other, and the Couch bookmark keeps it level with the main one.
+let beside = '';
+function alongside(m) {
+  if (m.ext !== 'Netflix' || !m.watch) return;
+  const u = /^https:\/\/www\.netflix\.com\/watch\/\d+$/.test(m.watch.u) ? m.watch.u : '', ready = store.get('fmark', '') === code; if (beside === 'x' + u) return; beside = 'x' + u;
+  const pad = device() !== 'Computer', el = $('#launch'); over = 'launch'; el.hidden = false; $('#mirror').hidden = true; el.style.setProperty('--c', '#d40914');
+  const went = () => { try { return sessionStorage.getItem('couch.went') === u; } catch {} }, go = () => { try { sessionStorage.setItem('couch.went', u); } catch {} location.href = u; };
+  if (!pad) return el.replaceChildren(h('h1', {}, 'Netflix'), h('p', {}, "Netflix can't be mirrored to this computer. An iPad can play along."));
+  if (!ready) return el.replaceChildren(h('h1', {}, 'Netflix'), h('p', {}, 'This iPad can play the same show along with the main screen. It needs setting up once.'), h('a.go', { href: 'setup.html' }, 'Set up this iPad'));
+  if (!u) return el.replaceChildren(h('h1', {}, 'Netflix'), h('p', {}, 'Pick something on the main screen. It opens here too.'));
+  const tip = h('p', {}, 'When it opens, tap ', h('b', {}, 'Couch'), " in Safari's Favorites.");
+  if (went()) return el.replaceChildren(h('h1', {}, 'Netflix'), tip, h('button.go', { onclick: go }, 'Watch it here too')); // came back on purpose: don't push
+  el.replaceChildren(h('h1', {}, 'Opening here too'), tip); setTimeout(() => beside === 'x' + u && go(), 2500);
 }
 function mirrorScreen(m) {
   $('#mirror').hidden = true; adopt(m.sky); if (m.sky) $('#weather').textContent = [m.sky.place, `${m.sky.temp}° ${WORDS(m.sky.code, m.sky.day).toLowerCase()}`].filter(Boolean).join(', ');

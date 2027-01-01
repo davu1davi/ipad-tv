@@ -617,13 +617,14 @@ async function onSite() {
 
   // ---------- the same link the TV uses ----------
   const COLORS = ['#ff5d5d', '#4da3ff', '#ffc53d', '#3dd68c', '#f076c0', '#a78bfa', '#5ad7d7', '#f4f4f5'];
-  const people = new Map((s.people || []).map(p => [p.id, p])), here = new Set();
+  const people = new Map((s.people || []).map(p => [p.id, p])), here = new Set(), screens = new Set();
   let named = ['', '']; // the show's name is only on screen now and then: remember it
   const title = () => { const box0 = calm && document.querySelector(NAMED), bits = box0 ? [...box0.querySelectorAll('h4,span')].filter(x => !x.children.length) : [], n = box0 && (bits.length ? bits : [box0]).map(x => x.textContent.trim()).filter(Boolean).join(', '); if (n) named = [location.pathname, n]; if (named[0] === location.pathname) return named[1].slice(0, 120); let t; try { t = navigator.mediaSession?.metadata?.title; } catch {} t ||= document.title.replace(/\s*[|•–-]\s*(Netflix|YouTube|Disney\+|Hulu|Prime Video|HBO Max|Max|Peacock|Paramount\+|Apple TV|Tubi|ESPN|Crunchyroll|Twitch|Spotify|TikTok).*$/i, '').trim(); return t && t !== s.name ? t.slice(0, 120) : s.name; };
   function state() {
     const v = video(), on = v && (watching(v) || v.tagName === 'AUDIO' || !v.paused) && !(v.muted && !watching(v)), n = x => (isFinite(x) ? x || 0 : 0), pw = field();
     return { t: 'state', layer: 'ext', ext: s.name, now: { id: 'ext:' + s.name, k: 'ext', t: on ? title() : s.name, s: s.name, c: s.c, playing: !!on && !v.paused, pos: on ? n(v.currentTime) : 0, dur: on ? n(v.duration) : 0, seek: !netflix || !!on && nf({}) },
       typing: typable() ? { v: typable().value, ph: typable().placeholder || 'Type here' } : undefined, secret: pin(pw) ? 'pin' : pw && !typable() && /^(password|email|tel)$/.test(pw.type) || undefined, tap: wanted || undefined,
+      watch: netflix ? { u: on && /^\/(\w\w(-\w\w)?\/)?watch\/\d+/.test(location.pathname) ? 'https://www.netflix.com/watch/' + location.pathname.match(/watch\/(\d+)/)[1] : '', playing: !!on && !v.paused && !v.seeking && v.readyState > 2, pos: on ? n(v.currentTime) : 0, at: Date.now() } : undefined, // for a second screen that plays its own copy
       helper: true, canFull: EXT || undefined, tvName: EXT ? 'Computer' : 'iPad', saver: s.saver, city: s.city, key: s.key, muted: !!v?.muted, vol, volNote, queue: [], people: [...here].map(id => people.get(id)) };
   }
   let last = '', heard = null; // the last player we set the volume on
@@ -631,13 +632,14 @@ async function onSite() {
   const link = new TvLink(s.code, {
     brokers: location.hostname === 'localhost' ? s.brokers : undefined, relayOnly: location.hostname === 'localhost' && !!s.brokers,
     hello(p, m) {
+      if (m.screen) { screens.add(p.id); return link.send(p.id, state()); }
       let who = people.get(p.id); if (!who) people.set(p.id, who = { id: p.id, color: COLORS.find(c => ![...people.values()].some(x => x.color === c)) || COLORS[0] });
       who.name = String(m.name || 'Phone').slice(0, 14); here.add(p.id);
       link.send(p.id, { t: 'you', color: who.color, name: who.name }); link.send(p.id, { t: 'pad', pad: null }); link.send(p.id, state());
     },
-    leave(p) { here.delete(p.id); },
+    leave(p) { here.delete(p.id); screens.delete(p.id); },
     message(p, m) {
-      if (gone) return;
+      if (gone || screens.has(p.id)) return;
       if (m.t === 'key') key(m.k); else if (m.t === 'cmd') command(m); else if (m.t === 'type') type(m); else if (m.t === 'react') react(String(m.e).slice(0, 8));
       else if (m.t === 'play' && m.item) leave(m.item);
       else if (['queue', 'save', 'm3u', 'photo', 'set'].includes(m.t)) say('Press Home first, then do that');
@@ -645,12 +647,14 @@ async function onSite() {
   });
   setInterval(() => { const v = video(); if (vol < 100 && v && v !== heard) { heard = v; mixer(v, vol); } if (gone || !here.size) return; const m = state(), sig = JSON.stringify([m.now.t, m.now.playing, m.typing?.ph, m.secret, m.tap, m.now.dur | 0]); if (sig !== last) push(); }, 1000);
   setInterval(() => { if (!gone && here.size) push(); }, 10000);
+  const tellScreens = () => { if (!gone && screens.size) { const m = state(); for (const id of screens) link.send(id, m); } };
+  setInterval(tellScreens, 1200); for (const e of ['play', 'playing', 'pause', 'seeking', 'seeked', 'waiting']) document.addEventListener(e, x => x.target === video() && tellScreens(), true);
   if (MARK) say('Your phone is in control', 3500);
   addEventListener('focusin', () => setTimeout(push, 50), true);
   addEventListener('scroll', () => at && place(), true); addEventListener('resize', () => at && place());
 }
 
 if (MARK && COUCH.test(location.href) && !/^\/_t\//.test(location.pathname)) { root.dataset.couchMark = '1'; dispatchEvent(new Event('couch-mark')); } // tried out on the setup page
-else if (window.top !== window) onFrame(); else if (COUCH.test(location.href) && !/^\/_t\//.test(location.pathname)) onCouch(); else onSite();
+else if (window.top !== window) onFrame(); else if (MARK && MARK.follow) onFollow(); else if (COUCH.test(location.href) && !/^\/_t\//.test(location.pathname)) onCouch(); else onSite();
 
 })();

@@ -16,6 +16,8 @@ It is a static site: put the folder on any HTTPS host. The only build step is `n
 
 **Second screen.** The main screen's address carries its code (`?c=CODE`). Open that same link on another iPad or computer and it becomes a second screen; on a phone it becomes a remote. Both screens play the same item themselves, kept in step by a shared clock (`v3/js/sync.js`); games are sent as live video.
 
+**Netflix on the second screen.** Netflix can't be mirrored and we don't try. An iPad that is the second screen can play its own copy, signed in to Netflix in Safari, and the Couch bookmark (`helper/follow.src.js`, part of `live.js`) keeps it level with the main screen. It needs a plan that allows two screens.
+
 **Sound on a phone.** The phone plays the same item in step while the screens stay silent. Copy-protected sites such as Netflix can't be mirrored or moved to the phone.
 
 **Spotify.** `spotify.html` connects a person's own account (their own Client ID, PKCE, no secret). The sign-in stays in that phone's browser. When Couch runs on a computer, `v3/js/speaker.js` plays the music there with Spotify's Web Playback SDK, using a one-hour pass from the phone over the encrypted link. The phone starts and follows playback in the Spotify app (`v3/js/spotify.js`); the TV shows the song. `spotify.html` must keep its address, because it is registered with Spotify.
