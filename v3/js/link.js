@@ -168,8 +168,10 @@ export class TvLink extends Link {
     }, 2000);
   }
   onRelayUp() { this.relay('all', { t: '$up' }); }
-  onWake() { for (const p of this.peers.values()) p.last = Date.now(); this.relay('all', { t: '$up' }); }
+  onWake() { this.moved = 0; for (const p of this.peers.values()) p.last = Date.now(); this.relay('all', { t: '$up' }); }
   receive(from, m, direct) {
+    // This page said it is leaving. If it still answered, a phone would take it for the next page and its presses would be lost.
+    if (now() - (this.moved || -1e9) < 6000) return;
     let p = this.peers.get(from);
     if (m.t === '$hi') {
       const isNew = !p;
@@ -221,7 +223,7 @@ export class TvLink extends Link {
     if (p.direct && p.ch?.readyState === 'open') p.ch.send(JSON.stringify(m));
     else this.relay('p/' + id, m);
   }
-  all(m) { for (const id of this.peers.keys()) this.send(id, m); }
+  all(m) { for (const id of this.peers.keys()) this.send(id, m); if (m.t === '$move') this.moved = now(); }
 }
 
 // ---- A remote: talks to one TV ----

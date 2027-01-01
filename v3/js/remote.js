@@ -175,7 +175,7 @@ function drawNow() {
 let typing = '';
 function drawTyping() {
   const t = state?.typing, i = $('#typed'), box = $('#typebox'), tip = $('#tip');
-  box.hidden = !t; $('#reacts').hidden = !!t; tip.textContent = state?.secret ? `Sign in on the ${tvIs()} itself. You only do it once.` : earTip || (state?.layer === 'ext' && mineSound() ? `${state.now?.s || 'This app'} keeps its sound on the ${tvIs()}. Couch can't move it.` : mineSound() ? '' : VOLNOTE[state?.volNote]) || ''; tip.hidden = !tip.textContent;
+  box.hidden = !t; $('#reacts').hidden = !!t; tip.textContent = state?.secret === 'pin' ? `Type the PIN on the ${tvIs()}.` : state?.secret ? `Sign in on the ${tvIs()} itself. You only do it once.` : earTip || (state?.layer === 'ext' && mineSound() ? `${state.now?.s || 'This app'} keeps its sound on the ${tvIs()}. Couch can't move it.` : mineSound() ? '' : VOLNOTE[state?.volNote]) || ''; tip.hidden = !tip.textContent;
   if (t && typing !== t.ph) { typing = t.ph; i.value = t.v || ''; i.placeholder = t.ph; go('remote'); } else if (!t) { typing = ''; if (document.activeElement === i) i.blur(); }
 }
 $('#typed').oninput = () => send({ t: 'type', v: $('#typed').value });

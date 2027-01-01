@@ -200,8 +200,10 @@ class TvLink extends Link {
     }, 2000);
   }
   onRelayUp() { this.relay('all', { t: '$up' }); }
-  onWake() { for (const p of this.peers.values()) p.last = Date.now(); this.relay('all', { t: '$up' }); }
+  onWake() { this.moved = 0; for (const p of this.peers.values()) p.last = Date.now(); this.relay('all', { t: '$up' }); }
   receive(from, m, direct) {
+    // This page said it is leaving. If it still answered, a phone would take it for the next page and its presses would be lost.
+    if (now() - (this.moved || -1e9) < 6000) return;
     let p = this.peers.get(from);
     if (m.t === '$hi') {
       const isNew = !p;
@@ -253,7 +255,7 @@ class TvLink extends Link {
     if (p.direct && p.ch?.readyState === 'open') p.ch.send(JSON.stringify(m));
     else this.relay('p/' + id, m);
   }
-  all(m) { for (const id of this.peers.keys()) this.send(id, m); }
+  all(m) { for (const id of this.peers.keys()) this.send(id, m); if (m.t === '$move') this.moved = now(); }
 }
 
 
@@ -584,7 +586,8 @@ async function onSite() {
   }
   // Typing from the phone, for search boxes. Passwords are left to the iPad's own keyboard on purpose.
   const field = () => { let el = document.activeElement; while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement; return el && /^(INPUT|TEXTAREA)$/.test(el.tagName) ? el : null; };
-  const typable = () => { const el = field(); return el && !/^(password|email|tel|checkbox|radio|range|submit|button)$/.test(el.type) ? el : null; };
+  const pin = el => !!el && el.tagName === 'INPUT' && (/\bpin\b|pin-/i.test(`${el.className} ${el.name} ${el.id} ${el.dataset.uia || ''} ${el.getAttribute('aria-label') || ''}`) || el.maxLength === 1); // a locked profile: one little box per number
+  const typable = () => { const el = field(); return el && !pin(el) && !/^(password|email|tel|checkbox|radio|range|submit|button)$/.test(el.type) ? el : null; };
   function type(m) {
     const el = typable(); if (!el) return;
     Object.getOwnPropertyDescriptor(el.tagName === 'INPUT' ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype, 'value').set.call(el, String(m.v || '').slice(0, 120));
@@ -600,7 +603,7 @@ async function onSite() {
   function state() {
     const v = video(), on = v && (watching(v) || v.tagName === 'AUDIO' || !v.paused) && !(v.muted && !watching(v)), n = x => (isFinite(x) ? x || 0 : 0), pw = field();
     return { t: 'state', layer: 'ext', ext: s.name, now: { id: 'ext:' + s.name, k: 'ext', t: on ? title() : s.name, s: s.name, c: s.c, playing: !!on && !v.paused, pos: on ? n(v.currentTime) : 0, dur: on ? n(v.duration) : 0, seek: !netflix || !!on && nf({}) },
-      typing: typable() ? { v: typable().value, ph: typable().placeholder || 'Type here' } : undefined, secret: pw && !typable() && /^(password|email|tel)$/.test(pw.type) || undefined, tap: wanted || undefined,
+      typing: typable() ? { v: typable().value, ph: typable().placeholder || 'Type here' } : undefined, secret: pin(pw) ? 'pin' : pw && !typable() && /^(password|email|tel)$/.test(pw.type) || undefined, tap: wanted || undefined,
       helper: true, tvName: EXT ? 'Computer' : 'iPad', saver: s.saver, city: s.city, key: s.key, muted: !!v?.muted, vol, volNote, queue: [], people: [...here].map(id => people.get(id)) };
   }
   let last = '', heard = null; // the last player we set the volume on
