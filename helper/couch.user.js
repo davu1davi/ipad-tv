@@ -380,7 +380,7 @@ async function onSite() {
   const box = el => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height, x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
   const EPISODE = '[data-testid="episodes-playbutton"]'; // Prime hides these until a mouse is over the picture
   const shown = el => { const r = box(el); if (r.w < 14 || r.h < 14) return false; if (prime && el.matches(EPISODE)) return true; const c = getComputedStyle(el); return c.visibility !== 'hidden' && c.display !== 'none' && c.pointerEvents !== 'none' && !el.disabled && el.getAttribute('aria-hidden') !== 'true'; };
-  const PICK = 'a[href],button,input:not([type=hidden]),textarea,select,summary,[role=button],[role=link],[role=menuitem],[role=menuitemradio],[role=tab],[role=option],[role=switch],[role=checkbox],[tabindex="0"],[data-uia="dropdown-menu-item"],[data-uia="dropdown-menu"] li';
+  const PICK = 'a[href],button,input:not([type=hidden]),textarea,select,summary,[role=button],[role=link],[role=menuitem],[role=menuitemradio],[role=tab],[role=option],[role=switch],[role=checkbox],[tabindex="0"],[data-uia="dropdown-menu-item"],[data-uia="dropdown-menu"] li,[data-uia^="subtitle-item"],[data-uia^="audio-item"]';
   // Prime puts a button and a link on top of each other for every title, and arrows at the ends of rows: only the link counts.
   const doubled = el => { if (!calm) return false; if (el.matches(HOP.left + ',' + HOP.right) && !el.closest('#dv-web-player,.watch-video')) return true; const c = prime && el.closest('[data-testid="card"],[data-testid="super-carousel-card"]'), a = c && c.querySelector('a[href*="/detail/"]'); return !!a && a !== el; };
   const dialogOpen = () => [...deep(document, '[role=dialog],[aria-modal=true],dialog[open]')].filter(d => shown(d) && !d.closest('.mini-modal') && !d.querySelector('.mini-modal')).at(-1);
@@ -544,7 +544,13 @@ async function onSite() {
     if (location.pathname === s.start) return leave();
     at = null; ring.classList.remove('on'); history.back(); setTimeout(push, 800);
   }
+  let pressed = 0; // when the last key came
+  setInterval(() => { // the player's buttons have faded: left and right skip again, OK pauses again
+    if (!browse || gone || !watching(video())) return; const idle = Date.now() - pressed;
+    if (idle > 7000 || idle > 2500 && !(at?.isConnected && box(at).w)) { browse = false; at = null; ring.classList.remove('on'); }
+  }, 500);
   function key(k) {
+    pressed = Date.now();
     if (k === 'home') return leave();
     if (k === 'back') return back();
     const v = video();

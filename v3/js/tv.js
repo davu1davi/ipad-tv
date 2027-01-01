@@ -19,7 +19,17 @@ const settings = { saver: true, city: '', ytKey: '', ...store.get('settings', {}
 const mine = store.get('mine', []);
 let recent = store.get('recent', []);
 let queue = [];
-let spot = null, spotItems = []; // the phone with its own Spotify connected, and that person's playlists
+let spot = null, spotItems = []; // the phone whose Spotify is in charge, and everybody's playlists
+const spots = new Map(); // every phone with its own Spotify: { items, web }
+function shareSpots() { const seen = new Set(); spotItems = [spot, ...spots.keys()].flatMap(id => spots.get(id)?.items || []).filter(i => !seen.has(i.id) && seen.add(i.id)).slice(0, 80); }
+function useSpot(id) { // hand the music to this person's account
+  if (spot === id) return; if (spot) { link.send(spot, { t: 'sync', sound }); link.send(spot, { t: 'spdev', id: null }); } // the one before lets go
+  spot = id; shareSpots(); const s = spots.get(id); if (s?.web) speaker?.start(id); else speaker?.close();
+}
+function ownerOf(item) { // whoever pressed it, if it is theirs; else the person it belongs to
+  const here = id => spots.has(id) && people.get(id)?.here, has = id => spots.get(id).items.some(i => i.id === item.id), all = [presser, spot, ...spots.keys()].filter(here);
+  return all.find(has) || all[0] || spot;
+}
 const people = new Map(); // id -> {id, name, color, here}
 const remoteURL = () => { const u = new URL('remote.html', location.href); u.search = u.hash = ''; return u.href; };
 
@@ -132,7 +142,7 @@ function open(item) {
   closeOver();
   if (item.k === 'app') return launch(item);
   stageFor(item);
-  if (item.k !== 'game' && item.k !== 'scene') { remember(item); deck.app = spotOn(); if (item.k === 'sp') speaker?.want(item.uri); if (item.uri === 'collection/tracks' && !deck.app) { toast('Open Couch on the phone with Spotify first', '#ff5d5d'); return goHome(); } deck.load(item); if (item.k === 'radio') $('#radio').hidden = false; osd(6000); }
+  if (item.k !== 'game' && item.k !== 'scene') { remember(item); if (item.k === 'sp' && spots.size) useSpot(ownerOf(item)); deck.app = spotOn(); if (item.k === 'sp') speaker?.want(item.uri); if (item.uri === 'collection/tracks' && !deck.app) { toast('Open Couch on the phone with Spotify first', '#ff5d5d'); return goHome(); } deck.load(item); if (item.k === 'radio') $('#radio').hidden = false; osd(6000); }
   push();
 }
 const slim = i => (find(i.id) ? { id: i.id } : i);
@@ -353,7 +363,14 @@ function hear(who, m) {
   wakeUp(); if (people.has(who.id)) presser = who.id;
   switch (m.t) {
     case 'spot': {
-      if (!m.on) { if (spot !== who.id) return; spot = null; spotItems = []; if (deck.own) goHome(); speaker?.close(); } else { if (spot !== who.id) say('connected Spotify'); spot = who.id; if (Array.isArray(m.items)) spotItems = m.items.slice(0, 41).map(valid).filter(i => i?.k === 'sp'); if (m.web) speaker?.start(who.id); }
+      if (!m.on) { if (!spots.delete(who.id)) return; if (spot === who.id) { if (deck.own) goHome(); useSpot([...spots.keys()].find(id => people.get(id)?.here) || null); } }
+      else {
+        const was = spots.get(who.id) || { items: [], web: false }; if (!spots.has(who.id)) say('connected Spotify');
+        spots.set(who.id, { items: Array.isArray(m.items) ? m.items.slice(0, 41).map(valid).filter(i => i?.k === 'sp') : was.items, web: !!m.web || was.web });
+        // A second person connecting, or waking their phone, must not take the music from the first. They get it by playing something.
+        if (spot !== who.id && !(people.get(spot)?.here || deck.own && deck.item)) useSpot(who.id); else if (spot === who.id && m.web) speaker?.start(who.id);
+      }
+      shareSpots();
       if (layer === 'home') drawRows(); return push();
     }
     case 'sptok': if (who.id === spot && typeof m.a === 'string') speaker?.give(m.a); return;

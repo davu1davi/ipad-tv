@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Couch",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyrnUNlbJysw2zil7nq2tc5IL+MB9kNNvhdYUHHCT1OtDxO2XVznW9Rgmxrxf2rI0oqjj/TVP3JFbJMxmXgtTgPW4sMXLCJFBAoiZQp170Za9P9WZRH09V8igIg4AEOx4N0AwWv/hcHRt1fQEQ8jmPhLbL7khNzQL+2FuKbvs7hAr4sFBAc2FjM+hNorX4EXZ2PdjQsVRTLXbjTbKsvV62K4+JPKb08jyFu8az0kSNr5sAMd22kG5ouhzo0pSKzcqS2eIif4zwZBtT4zfgqEU4ED3YN8Ign05bFK4nThKZYHj6aAPUi7XaOQuO/kE1dY+8wzga8b7oDlhzxq3rJ+rNwIDAQAB",
   "description": "Lets your phone control Netflix and other streaming sites opened from Couch.",
   "icons": {
