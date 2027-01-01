@@ -50,6 +50,7 @@ function hear(m) {
   else if (m.t === 'pad') showPad(m.pad);
   else if (m.t === 'connect') spotify.connected() ? offerSpotify() : connectSpotify();
   else if (m.t === 'sync') { if (spotify.connected()) player.follow(m.app === id ? m : {}); earSync(m); }
+  else if (m.t === 'photook') photoWait.get(m.id)?.();
   else if (m.t === 'sptok') spotify.pass(m.fresh).then(a => a && send({ t: 'sptok', a })).catch(() => {});
   else if (m.t === 'spdev') { webDev = m.id || null; for (const ok of webWait.splice(0)) ok(webDev); }
   else if (m.t === 'spot') player.next();
@@ -271,21 +272,25 @@ function drawMore() {
   const seg = (opts, val, fn) => h('div.seg', {}, opts.map(([t, v]) => h('button' + (v === val ? '.on' : ''), { onclick: () => fn(v) }, t)));
   const field = (ph, val, k, done) => { const i = h('input', { placeholder: ph, value: val || '', autocomplete: 'off', 'aria-label': ph }); return h('form.with', { onsubmit: e => { e.preventDefault(); i.blur(); done ? done(i) : (set(k, i.value.trim()), note('Saved')); } }, i, h('button.soft', {}, 'Save')); };
   const pick = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { if (pick.files[0]) sendPhoto(pick.files[0]); pick.value = ''; } });
+  const control = [
+    h('h3', {}, s.helper && !s.addon && !s.mark ? 'App control' : 'Netflix and the other apps'), h('p', {}, s.addon ? 'On, but there is a newer Couch add-on for the computer.' : s.tvName === 'Computer' && (s.mark || !s.helper) ? 'Let Netflix and the other apps open full screen on the computer with this phone already in control. Set it up once.' : s.mark ? 'On. Pick an app here, tap the Couch bookmark on the iPad when it opens, and this phone takes over.' : s.helper ? 'On. This phone can drive Netflix and the other apps, and Home brings you back.' : 'Off. A one-time setup on the iPad lets this phone drive Netflix and the other apps.'), (s.mark || !s.helper || s.addon) && h('button.soft', { onclick: () => { cmd('setup'); note(`Look at the ${s.tvName === 'Computer' ? 'computer' : 'iPad'}`); } }, s.addon ? 'Update it' : s.tvName === 'Computer' ? 'Make it automatic' : 'Set it up on the iPad')];
+  const todo = !s.helper || s.mark || s.addon; // not set up yet, or needs an update: then it comes first
   $('#tab-more').replaceChildren(...[
     h('div.duo', {}, h('button.soft', { onclick: () => pick.click() }, icon('photo', 22), 'Send a photo'), h('button.soft', { onclick: addPhone }, icon('plus', 20), 'Add a phone')), pick,
+    todo && control,
     h('h3', {}, 'Spotify'), ...(spotify.connected() ? [h('p', {}, 'Connected. Your playlists are under Watch and on the TV. ' + (state?.tvName === 'Computer' ? spotify.canStream() ? 'Music comes out of the computer.' : 'Tap Disconnect, then connect again, to hear it on the computer.' : 'Music plays through the Spotify app on your phone, even with the screen off.')), h('div.duo', {}, h('button.soft', { onclick: chooseDevice }, 'Choose where'), h('button.soft', { onclick: async () => { if (player.cur) player.leave(); await Promise.race([player.job, new Promise(r => setTimeout(r, 2500))]); forgetSpotify(); note('Spotify disconnected'); } }, 'Disconnect')), h('div', { id: 'spdev' })]
       : [h('p', {}, 'Bring your own playlists and liked songs, and play whole songs. Needs Premium and a one-time setup.'), h('a.soft', { href: '../spotify.html' + (store.get('spId', '') ? '?go' : '') }, 'Connect Spotify')]),
     h('h3', {}, 'Where the sound comes out'), seg([[s.tvName || 'TV', 'tv'], ['This phone', id], ...(s.screens || []).map(x => [x.name, x.id])], s.sound || 'tv', v => { if (v === id) listen(true); else { ears = false; stopEars(); set('sound', v); } }), h('p', {}, `Netflix, Disney+ and other copy-protected apps always sound on the ${tvIs()}. For those, connect the ${tvIs()} to the car by Bluetooth or cable.`),
     s.sound === id && [h('p', {}, 'Voices not matching the lips? Nudge the sound.'), h('div.trim', {}, h('button.soft', { onclick: () => nudgeSound(.05) }, 'Earlier'), h('b', {}, trim ? `${trim > 0 ? '+' : '−'}${Math.abs(trim).toFixed(2)} s` : 'In step'), h('button.soft', { onclick: () => nudgeSound(-.05) }, 'Later'))],
     h('h3', {}, 'Second screen'), h('p', {}, (s.screens || []).length ? `Mirroring now: ${s.screens.map(x => x.name).join(', ')}` : 'Open this link on a computer or another iPad and it shows the same thing.'), h('button.soft', { onclick: shareScreen }, 'Send the link'),
-    h('h3', {}, 'App control'), h('p', {}, s.addon ? 'On, but there is a newer Couch add-on for the computer.' : s.tvName === 'Computer' && (s.mark || !s.helper) ? 'Let Netflix and the other apps open full screen on the computer with this phone already in control. Set it up once.' : s.mark ? 'On. Pick an app here, tap the Couch bookmark on the iPad when it opens, and this phone takes over.' : s.helper ? 'On. This phone can drive Netflix and the other apps, and Home brings you back.' : 'Off. A one-time setup on the iPad lets this phone drive Netflix and the other apps.'), (s.mark || !s.helper || s.addon) && h('button.soft', { onclick: () => { cmd('setup'); note(`Look at the ${s.tvName === 'Computer' ? 'computer' : 'iPad'}`); } }, s.addon ? 'Update it' : s.tvName === 'Computer' ? 'Make it automatic' : 'Set it up on the iPad'),
+    !todo && control,
     h('h3', {}, 'Data saver'), seg([['On', true], ['Off', false]], s.saver, v => set('saver', v)), h('p', {}, 'On keeps video around 480p, which suits a hotspot. It applies to the next thing you play.'),
     h('h3', {}, 'Sleep timer'), seg([['Off', 0], ['15', 15], ['30', 30], ['60', 60], ['90', 90]], s.sleep ? -1 : 0, v => cmd('sleep', v)), s.sleep ? h('p', {}, `The TV sleeps at ${new Date(s.sleep).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`) : '',
     h('h3', {}, 'Weather on the TV'), h('p', {}, s.city ? `Showing ${s.city}. Clear it to follow the ${tvIs()} again.` : 'Follows you as you travel. Type a city only if you want a different one.'), field('City', s.city, 'city'),
     h('h3', {}, 'Add a channel list'), field('Link to an .m3u playlist', '', '', i => { const x = webURL(i.value.trim()); if (!x) return note('That is not a link'); send({ t: 'm3u', url: x }); i.value = ''; note('Adding those channels'); }),
     h('h3', {}, 'YouTube search'), h('p', {}, s.key ? 'On. Search any video from the Search tab.' : 'Off. Turn it on once to find and play YouTube videos inside Couch.'), h('a.soft', { href: '../youtube.html' }, s.key ? 'Change the key' : 'Turn on YouTube search'),
     h('h3', {}, 'Phones connected'), h('p', {}, (s.people || []).map(p => p.name).join(', ') || 'None yet'),
-    h('button.soft', { onclick: () => { link?.close(); link = null; $('#app').hidden = true; $('#join').hidden = false; $('#join h1').textContent = 'Connect to your TV'; } }, 'Change name or TV'), h('p', {}, `Couch version ${VERSION}`)].flat().filter(Boolean));
+    h('button.soft', { onclick: () => { link?.close(); link = null; $('#app').hidden = true; $('#join').hidden = false; $('#join h1').textContent = 'Connect to your TV'; } }, 'Change name or TV'), h('p', {}, `Couch version ${VERSION}`)].flat(2).filter(Boolean));
 }
 // This phone can show the code itself, so nobody has to look for it on the TV.
 function addPhone() {
@@ -301,6 +306,7 @@ async function shareScreen() {
   try { if (navigator.share) return await navigator.share({ title: 'Couch, second screen', url: u.href }); } catch (e) { if (e.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(u.href); note('Link copied'); } catch { note('Open Couch there and type ' + code); }
 }
+const photoWait = new Map(); // photos on their way, until the TV says it has them
 async function sendPhoto(file) {
   note('Sending');
   try {
@@ -308,8 +314,12 @@ async function sendPhoto(file) {
     const max = link.direct ? 1400 : 900, k = Math.min(1, max / Math.max(im.width, im.height)), c = h('canvas', { width: Math.round(im.width * k), height: Math.round(im.height * k) });
     c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
     let q = .8, data; do { data = c.toDataURL('image/jpeg', q).split(',')[1]; q -= .15; } while (data.length > 880000 && q > .2);
-    const pid = rid(6), n = Math.ceil(data.length / 15000); for (let i = 0; i < n; i++) { send({ t: 'photo', id: pid, i, n, d: data.slice(i * 15000, (i + 1) * 15000) }); if (i % 8 === 7) await new Promise(r => setTimeout(r, 40)); }
-    note('Photo sent');
+    const pid = rid(6), n = Math.ceil(data.length / 15000); let there = false; const got = new Promise(r => photoWait.set(pid, () => { there = true; r(); }));
+    for (let go = 0; go < 4 && !there; go++) { // the signal may drop halfway: then send it again
+      for (let i = 0; i < n && !there; i++) { send({ t: 'photo', id: pid, i, n, d: data.slice(i * 15000, (i + 1) * 15000) }); if (i % 8 === 7) await new Promise(r => setTimeout(r, 40)); }
+      await Promise.race([got, new Promise(r => setTimeout(r, 5000))]);
+    }
+    photoWait.delete(pid); note(there ? 'Photo sent' : 'That photo did not get through. Try again');
   } catch { note('That photo could not be sent'); }
 }
 

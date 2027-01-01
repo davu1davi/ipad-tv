@@ -337,7 +337,7 @@ function startMirror() {
   addEventListener('pointerdown', () => { if (!deck.item) deck.unlock(); host.unlock(); awake(); const d = document.documentElement; try { (d.requestFullscreen || d.webkitRequestFullscreen)?.call(d)?.catch?.(() => {}); } catch {} }, { once: true });
 }
 
-let photos = []; const incoming = new Map();
+let photos = []; const incoming = new Map(), shownPhotos = new Set();
 const film = () => { const cv = $('#cv'); try { return (film.s ||= cv.captureStream?.(30)); } catch { return null; } };
 const link = MIRROR ? mirrorLink() : new TvLink(code, {
   film,
@@ -387,7 +387,7 @@ function hear(who, m) {
     case 'm3u': return addList(webURL(m.url), say);
     case 'cmd': return command(m, say);
     case 'set': return set(m.k, m.v, say);
-    case 'photo': return photo(m, say);
+    case 'photo': return photo(m, say, who);
   }
 }
 function command({ c, v, to: m2 }, say) {
@@ -426,15 +426,17 @@ async function addList(url, say) {
     store.set('mine', mine); say(`added ${items.length} channels`); if (layer === 'home') drawRows(); sendMine();
   } catch { toast('That list could not be opened', '#ff5d5d'); }
 }
-function photo(m, say) {
+function photo(m, say, who) {
+  const thanks = () => link.send(who.id, { t: 'photook', id: m.id }), key = who.id + ' ' + m.id; if (shownPhotos.has(key)) return thanks();
   const n = m.n | 0; if (n < 1 || n > 60 || typeof m.d !== 'string' || m.d.length > 20000) return;
-  let p = incoming.get(m.id); if (!p) { incoming.clear(); incoming.set(m.id, p = { parts: [], got: 0 }); }
+  if (!(m.i >= 0 && m.i < n)) return;
+  let p = incoming.get(who.id); if (p?.id !== m.id) incoming.set(who.id, p = { id: m.id, parts: [], got: 0 }); // one at a time from each phone
   if (p.parts[m.i] == null) p.got++; p.parts[m.i] = m.d;
   if (p.got < n) return;
-  incoming.delete(m.id);
+  incoming.delete(who.id);
   const data = p.parts.join(''); if (!/^[A-Za-z0-9+/=]+$/.test(data)) return;
   const img = new Image(); img.src = 'data:image/jpeg;base64,' + data;
-  img.decode().then(() => { photos = [img, ...photos].slice(0, 24); say('sent a photo'); if (now?.id === 'scene:photos') host.poke(); else open(find('scene:photos')); }).catch(() => {});
+  img.decode().then(() => { shownPhotos.add(key); thanks(); photos = [img, ...photos].slice(0, 24); say('sent a photo'); if (now?.id === 'scene:photos') host.poke(); else open(find('scene:photos')); }).catch(() => {});
 }
 
 // ---------- the arrow pad ----------
