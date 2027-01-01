@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Couch",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Lets your phone control Netflix and other streaming sites opened from Couch.",
   "icons": {
     "512": "icon.png"
@@ -42,6 +42,16 @@
       ],
       "run_at": "document_end",
       "all_frames": true
+    },
+    {
+      "matches": [
+        "https://*.netflix.com/*"
+      ],
+      "js": [
+        "netflix.js"
+      ],
+      "run_at": "document_end",
+      "world": "MAIN"
     }
   ]
 }

@@ -10,7 +10,7 @@ const match = ['https://raw.githack.com/davu1davi/ipad-tv/*', 'https://davu1davi
 writeFileSync(at('couch.user.js'), `// ==UserScript==
 // @name         Couch
 // @description  Lets the Couch phone remote control Netflix and other streaming sites in Safari on this iPad.
-// @version      1.2.0
+// @version      1.3.0
 ${match.map(m => `// @match        ${m}`).join('\n')}
 // @grant        GM.getValue
 // @grant        GM.setValue
@@ -40,9 +40,9 @@ ${src}
 const ext = at('extension/'); mkdirSync(ext, { recursive: true });
 const pages = match.filter(m => !m.includes('githack')), site = 'https://davu1davi.github.io/ipad-tv/';
 writeFileSync(new URL('manifest.json', ext), JSON.stringify({
-  manifest_version: 3, name: 'Couch', version: '1.0.0', description: 'Lets your phone control Netflix and other streaming sites opened from Couch.',
+  manifest_version: 3, name: 'Couch', version: '1.1.0', description: 'Lets your phone control Netflix and other streaming sites opened from Couch.',
   icons: { 512: 'icon.png' }, permissions: ['storage'], host_permissions: [site + '*'], background: { service_worker: 'background.js' },
-  content_scripts: [{ matches: pages, js: ['content.js'], run_at: 'document_end', all_frames: true }],
+  content_scripts: [{ matches: pages, js: ['content.js'], run_at: 'document_end', all_frames: true }, { matches: ['https://*.netflix.com/*'], js: ['netflix.js'], run_at: 'document_end', world: 'MAIN' }],
 }, null, 2) + '\n');
 writeFileSync(new URL('background.js', ext), `// Full screen that survives going from Couch to Netflix and back. A web page alone cannot do that.
 chrome.runtime.onMessage.addListener((m, from) => { if (m === 'full' && from.tab) chrome.windows.update(from.tab.windowId, { state: 'fullscreen' }); });
@@ -61,6 +61,10 @@ ${link}
 ${src}
 })();
 `);
+writeFileSync(new URL('netflix.js', ext), `// Runs inside Netflix's own page, where its player can be reached.
+${src.match(/^function netflixSeek[\s\S]*?^}/m)[0]}
+addEventListener('couch-nf', e => { let m; try { m = JSON.parse(e.detail); } catch { return; } if (netflixSeek(m)) document.documentElement.dataset.couchNf = '1'; });
+`);
 writeFileSync(new URL('icon.png', ext), readFileSync(at('../v3/icons/tv-512.png')));
 rmSync(at('couch-chrome.zip'), { force: true });
-execFileSync('zip', ['-qX', '../couch-chrome.zip', 'manifest.json', 'background.js', 'content.js', 'icon.png'], { cwd: fileURLToPath(ext) });
+execFileSync('zip', ['-qX', '../couch-chrome.zip', 'manifest.json', 'background.js', 'content.js', 'netflix.js', 'icon.png'], { cwd: fileURLToPath(ext) });
