@@ -38,7 +38,7 @@ const tvIs = () => (state?.tvName === 'Computer' ? 'computer' : 'iPad'); // what
 let away = ''; // the iPad went to a streaming site and waits for one tap there
 function status(s) {
   if (s === 'moving' && state?.item && (state.mark || !state.helper)) away = state.item; // until the iPad speaks again
-  const [text, color] = { connecting: ['Looking for the TV', '#ffc53d'], relay: ['Connected', '#3dd68c'], direct: ['Connected', '#3dd68c'], moving: ['Switching', '#ffc53d'], lost: ['TV not answering', '#ff5d5d'] }[s];
+  const [text, color] = { connecting: ['Looking for the TV', '#ffc53d'], relay: ['Connected', '#3dd68c'], direct: ['Connected', '#3dd68c'], moving: ['Switching', '#ffc53d'], lost: ['Reconnecting', '#ff5d5d'] }[s];
   $('#status').textContent = away ? (state?.mark ? 'Waiting' : `On the ${tvIs()}`) : text; drawAway(); $('#status').style.setProperty('--s', color);
   clearTimeout(lostTimer); if (s === 'connecting') lostTimer = setTimeout(() => note('Is Couch open on the TV? Check the code too.'), 12000);
   if (s === 'lost') { showPad(null); }
