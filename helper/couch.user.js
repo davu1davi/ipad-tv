@@ -544,6 +544,7 @@ async function onSite() {
     else if (m.c === 'seek' && v && isFinite(v.duration)) v.currentTime = Math.max(0, Math.min(v.duration - 1, +m.v || 0));
     else if (m.c === 'mute' && v) v.muted = !v.muted;
     else if (m.c === 'vol') { vol = Math.max(0, Math.min(100, m.to != null ? +m.to || 0 : vol + (+m.v || 0))); heard = v; mixer(v, vol).then(n => { volNote = n; if (!n) say(`Volume ${vol}%`, 1200); push(); }); }
+    else if (m.c === 'next' && !watching(v) && (calm || !v || v.paused)) { if (!turning && !(calm && at?.isConnected && turn('right'))) move('right'); } // nothing is playing: turn the row
     else if (m.c === 'next') {
       wiggle(); const go = n => { const b = first(SKIPS) || document.querySelector(NEXT) || button(/^(next|next episode|next video|skip (intro|recap|credits))\b/i); if (b) press(b); else if (n) setTimeout(go, 250, n - 1); else say('No next episode here'); }; go(4); // the player's buttons take a moment to appear
     }
