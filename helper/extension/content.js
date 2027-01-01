@@ -401,15 +401,23 @@ async function onSite() {
     }, 850);
     return true;
   }
-  function move(dir) {
+  const glued = el => { for (let e = el, i = 0; e && e !== document.body && i < 14; e = e.parentElement, i++) if (/fixed|sticky/.test(getComputedStyle(e).position)) return true; return false; }; // a bar that stays on screen while the page moves
+  const pane = el => { for (let e = el.parentElement; e && e !== document.body && e !== root; e = e.parentElement) if (e.clientHeight > innerHeight * .5 && e.scrollHeight > e.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(e).overflowY)) return e; }; // some sites scroll inside a frame of their own
+  // The next row may only load once it is near: scroll on, then look again.
+  function further(dir) {
+    const p = pane(at) || document.scrollingElement || root, down = dir === 'down'; if (down ? p.scrollHeight - p.clientHeight - p.scrollTop < 8 : p.scrollTop < 8) return false;
+    turning = true; p.scrollBy({ top: innerHeight * (down ? .6 : -.6), behavior: 'smooth' }); setTimeout(() => { turning = false; if (!gone) move(dir, true); }, 480); return true;
+  }
+  function move(dir, second) {
     if (turning) return;
     const list = choices(); if (!list.length) return scrollBy({ top: dir === 'down' ? innerHeight * .7 : dir === 'up' ? -innerHeight * .7 : 0, behavior: 'smooth' });
     if (!at?.isConnected || !(at.tagName === 'LABEL' ? box(at).w : shown(at))) { // where we were before, or the first thing in the middle of the screen
       if (results(list)) return; const was = again(); if (was) return choose(was);
       const main = list.filter(el => { const r = box(el); return r.t >= 0 && r.t + r.h <= innerHeight; });
-      return choose((main.length ? main : list).sort((a, b) => { const p = box(a), q = box(b); return Math.hypot(p.x - innerWidth * .2, p.y - innerHeight * .45) - Math.hypot(q.x - innerWidth * .2, q.y - innerHeight * .45); })[0]);
+      const loose = main.filter(el => !glued(el));
+      return choose((loose.length ? loose : main.length ? main : list).sort((a, b) => { const p = box(a), q = box(b); return Math.hypot(p.x - innerWidth * .2, p.y - innerHeight * .45) - Math.hypot(q.x - innerWidth * .2, q.y - innerHeight * .45); })[0]);
     }
-    const a = box(at), flat = dir === 'left' || dir === 'right', sign = dir === 'left' || dir === 'up' ? -1 : 1; let best, score = Infinity;
+    const a = box(at), flat = dir === 'left' || dir === 'right', sign = dir === 'left' || dir === 'up' ? -1 : 1; let best; const ways = [];
     for (const el of list) {
       if (el === at || at.contains(el) || el.contains(at)) continue;
       const b = box(el), along = (flat ? b.x - a.x : b.y - a.y) * sign; if (along < 6) continue;
@@ -417,10 +425,12 @@ async function onSite() {
       const cross = flat ? Math.max(0, Math.max(a.t, b.t) - Math.min(a.t + a.h, b.t + b.h)) : Math.max(0, Math.max(a.l, b.l) - Math.min(a.l + a.w, b.l + b.w));
       const off = flat ? Math.abs(b.y - a.y) : Math.abs(b.l - a.l), n = along + cross * (flat ? 9 : 4) + off * (flat ? .3 : .15);
       if (flat ? cross > Math.min(a.h, b.h) * .8 : along < a.h * .4 && cross > 0) continue; // beside it is not below it
-      if (n < score) { score = n; best = el; }
+      ways.push([n, el]);
     }
+    ways.sort((p, q) => p[0] - q[0]); best = ways[0]?.[1];
+    if (!flat && best) { const p = pane(at), off = glued(at) ? () => false : el => !!p && !p.contains(el) || glued(el); if (off(best)) { const b = ways.find(w => !off(w[1]))?.[1]; if (!b && !second && further(dir)) return; best = b || best; } } // only when nothing else is left that way
     if (calm && flat && !browse && (!best || box(best).l < -4 || box(best).l + box(best).w > innerWidth + 4) && turn(dir, best)) return;
-    if (best) choose(best); else if (!flat) scrollBy({ top: sign * innerHeight * .7, behavior: 'smooth' });
+    if (best) choose(best); else if (!flat && !second) further(dir);
   }
   // After a search: the first title under the search box.
   const TITLE = 'a[href*="/detail/"],a[href*="/watch"],a[href*="/title/"],a[href*="/movie"],a[href*="/series"],a[href*="/show"],a[href*="/video"]'; let asked = null;
