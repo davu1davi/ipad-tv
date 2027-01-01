@@ -8,7 +8,7 @@ function onFollow() {
   const home = COUCH.test(MARK.home) ? MARK.home : 'https://davu1davi.github.io/ipad-tv/';
   if (!/(^|\.)netflix\.com$/.test(location.hostname)) return say('This works on Netflix only. Open Couch to see everything else.', 8000);
   let id; try { id = sessionStorage.getItem('couch.fid'); if (!id) sessionStorage.setItem('couch.fid', id = rid(10)); } catch { id = rid(10); }
-  let w = null, asked = '', askedAt = 0, hold = 0, lag = .4, skipped = false, off = [], quieted = null, gone = false, told = false, tapped = false;
+  let w = null, asked = '', askedAt = 0, hold = 0, off = [], quieted = null, gone = false, told = false, tapped = false;
   const path = u => { try { const x = new URL(u); return x.hostname.endsWith('netflix.com') && /^\/watch\/\d+$/.test(x.pathname) ? x.pathname : ''; } catch { return ''; } };
   const link = new RemoteLink(MARK.code, id, { name: 'iPad', screen: true }, {
     brokers: MARK.brokers,
@@ -17,11 +17,14 @@ function onFollow() {
       if (m.t === 'scr' || m.t === 'state' && m.layer === 'ext' && m.ext !== 'Netflix') { gone = true; say('Back to Couch', 0); return setTimeout(() => { location.href = home; }, 300); } // the main screen left Netflix
       if (m.t !== 'state' || m.layer !== 'ext') return;
       if (!m.watch) return say('The computer needs the newest Couch add-on first. On your phone, tap More, then Update it.', 9000);
-      if (w && m.watch.u !== w.u) { off = []; told = false; }
-      w = m.watch;
+      const n = m.watch, was = w, same = was && n.u === was.u, d = same ? n.pos - target() : 0; w = n;
+      if (!same) { told = false; base = []; settle = true; } else if (Math.abs(d) > 1.5) { jumped = true; base = []; } // someone skipped over there: go at once
+      if (same && n.playing !== was.playing) { flip = Date.now(); base = []; }
+      if (n.playing) { base.push(n.pos - n.at / 1000); if (base.length > 5) base.shift(); }
     },
   });
-  const clock = () => Date.now() + (link.offset || 0), target = () => w.pos + (w.playing ? Math.max(0, clock() - w.at) / 1000 : 0);
+  let base = [], jumped = false, flip = 0, settle = true, lead = 1.6, skipAt = 0, easing = 0, easeTo = 0, was = 0, stubborn = 0; // lead: how long a skip takes to load here
+  const clock = () => Date.now() + (link.offset || 0), mid = a => [...a].sort((x, y) => x - y)[a.length >> 1], target = () => w.playing && base.length ? mid(base) + clock() / 1000 : w.pos;
   const video = () => [...document.querySelectorAll('video')].filter(v => v.duration > 0).sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
   addEventListener('pointerup', e => { if (!e.isTrusted || tapped) return; tapped = true; try { (root.requestFullscreen || root.webkitRequestFullscreen)?.call(root)?.catch?.(() => {}); } catch {} }, true);
   say('Looking for the main screen', 0);
@@ -50,20 +53,40 @@ function onFollow() {
       return;
     }
     if (!v) { if (asked === want && now - askedAt > (document.querySelector('.watch-video video, video[src^="blob:"]') ? 30000 : 9000)) { askedAt = now + 1e9; say('Tap Couch in Favorites once more when it opens', 0); setTimeout(() => location.reload(), 1200); } else if (!asked && told !== 'who') { told = 'who'; say("Choose who's watching, if it asks", 9000); } return; }
-    if (v !== quieted) { quieted = v; v.muted = true; off = []; } // one sound in the car: the main screen's
-    if (w.playing === v.paused) { if (now < hold) return; hold = now + 900; off = []; w.playing ? v.play().catch(() => say('Tap the screen once to start', 6000)) : v.pause(); return; }
+    if (v !== quieted) { quieted = v; v.muted = true; off = []; settle = true; easing = 0; } // one sound in the car: the main screen's
+    const ready = !v.seeking && v.readyState > 2, pace = x => { if (v.playbackRate !== x) v.playbackRate = x; }, calmly = () => { easing = 0; off = []; pace(1); };
+    const leap = to => { calmly(); skipAt = now; settle = true; hold = now + 400; skip(v, to - v.currentTime); };
+    if (jumped) { jumped = false; if (Math.abs(v.currentTime - target()) > 1 && way === 0) return leap(w.playing ? target() + lead : w.pos); calmly(); }
+    if (!w.playing) { // a hiccup over there is not a pause yet
+      if (now - flip < 250 || now < hold) return; calmly(); settle = true;
+      if (!v.paused) { v.pause(); hold = now + 300; } else if (ready && way === 0 && Math.abs(v.currentTime - w.pos) > 1.5) { hold = now + 2000; leap(w.pos); }
+      return;
+    }
     if (told !== 'on') { told = 'on'; say('In step with the main screen, sound comes from there' + (tapped ? '' : '. Tap once for full screen'), 5000); }
-    if (now < hold || v.seeking || v.readyState < 3 && w.playing) return;
-    worked(v); const d = v.currentTime - target();
-    if (!w.playing) { if (Math.abs(d) > .5 && way === 0) { hold = now + 2000; skip(v, -d); } return; }
-    off.push(d); if (off.length > 4) off.shift(); if (off.length < (Math.abs(d) > 3 ? 2 : 4)) return;
-    const m = [...off].sort((a, b) => a - b)[off.length >> 1], big = Math.abs(m);
-    if (way && big < (way === 1 ? 12 : 600) && big > .25) { v.playbackRate = m < 0 ? (big > 4 ? 2 : 1.25) : big > 4 ? .5 : .8; say(`Catching up, ${Math.round(big)} s to go`, 1500); hold = now + 500; off = []; } // no fine skips here: play faster or slower for a moment, nobody hears it
-    else if (big > .8) { // skip, and learn how long a skip takes here
-      if (skipped && big < 8) lag = Math.max(0, Math.min(4, lag - m * .6));
-      skipped = big < 8; v.playbackRate = 1; hold = now + 2200; off = []; skip(v, -m + lag); if (!skipped) skipped = true;
-    } else v.playbackRate = big < .04 ? 1 : 1 - Math.max(-.08, Math.min(.08, m * .6)); // too small to notice
+    if (now < hold) return;
+    if (!ready) { if (skipAt && now - skipAt > 8000) skipAt = 0; if (v.paused && !skipAt) { hold = now + 900; v.play().catch(() => say('Tap the screen once to start', 6000)); } return; }
+    const d = v.currentTime - target(); // above zero: we are ahead
+    if (skipAt) { // it has loaded: learn how long that took, for the next skip
+      if (now - skipAt < 12000 && Math.abs(d) < 8) lead = Math.max(.5, Math.min(5, d < 0 ? lead - d + .25 : lead - Math.max(0, d - .5) * .5)); skipAt = 0;
+    }
+    worked(v);
+    if (v.paused) { // ahead: wait on a still picture for the main screen to come along, then go exactly then
+      if (d > 5 || d < -3 && way === 0) return leap(target() + lead);
+      hold = now + Math.max(0, d) * 1000 + 350; settle = false; off = [];
+      setTimeout(() => { if (!gone && w.playing && v.paused) v.play().catch(() => say('Tap the screen once to start', 6000)); }, Math.max(0, d * 1000 - 40)); return;
+    }
+    if (settle) { settle = false; if (way === 0 && d > .25 && d < 5) { v.pause(); hold = now + 60; return; } }
+    if (easing) { if (now < easing && (way || Math.abs(d) < 3.5)) return; calmly(); hold = now + 250; return; }
+    off.push(d); if (off.length > 5) off.shift(); if (off.length < 5) return;
+    const m = mid(off), big = Math.abs(m);
+    if (easeTo) { stubborn = big > .3 && big > was * .7 ? stubborn + 1 : 0; easeTo = 0; } // the last change of speed did nothing?
+    if (big < .05) return;
+    if (way === 0 && (big > 3 || stubborn > 1 && big > .5)) { stubborn = 0; return leap(target() + lead); }
+    if (way === 1 && big > 12) { hold = now + 2500; off = []; return skip(v, -m); }
+    // A little faster or slower for just as long as it takes. No reloading, and with the sound off nobody notices.
+    const x = way && big > 4 ? (m < 0 ? 1 : .5) : big > 1 ? .25 : big > .25 ? .12 : .06; if (way && big > 1) say(`Catching up, ${Math.round(big)} s to go`, 1500);
+    was = big; easeTo = 1; off = []; easing = now + Math.min(way ? 8000 : 15000, big / x * 1000); pace(m < 0 ? 1 + x : 1 - x);
   };
-  setInterval(tick, 250);
+  setInterval(tick, 100);
   addEventListener('pagehide', () => { gone = true; });
 }

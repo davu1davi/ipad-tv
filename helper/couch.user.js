@@ -172,9 +172,8 @@ class Link {
     this.inQ = this.inQ.then(async () => {
       const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.slice(0, 12) }, this.key, data.slice(12));
       const { i, f, m } = JSON.parse(dec.decode(plain));
-      this.good = broker;
       if (this.seen.has(i)) return; // the same message also came through the other broker
-      this.seen.add(i);
+      this.seen.add(i); this.good = broker; // the quicker of the two
       if (this.seen.size > 600) this.seen = new Set([...this.seen].slice(-300));
       this.receive(f, m, false);
     }).catch(() => {}); // not ours, or damaged: ignore
@@ -236,7 +235,7 @@ class TvLink extends Link {
     const n = p.n = rid(6), pc = p.pc = new RTCPeerConnection({ iceServers: ICE });
     p.ice = []; p.ready = false;
     const film = p.screen && this.on.film?.(); // games and scenes are sent to other screens as live video
-    if (film) for (const t of film.getTracks()) { t.contentHint = 'detail'; const s = pc.addTrack(t, film); try { const q = s.getParameters(); (q.encodings[0] ||= {}).maxBitrate = 5e6; s.setParameters(q).catch(() => {}); } catch {} }
+    if (film) for (const t of film.getTracks()) { t.contentHint = 'motion'; const s = pc.addTrack(t, film); try { const q = s.getParameters(); q.degradationPreference = 'maintain-framerate'; (q.encodings[0] ||= {}).maxBitrate = 5e6; s.setParameters(q).catch(() => {}); } catch {} }
     p.ch = pc.createDataChannel('main');
     p.fast = pc.createDataChannel('fast', { ordered: false, maxRetransmits: 0 });
     const got = m => { if (p.pc === pc) this.receive(p.id, m, true); };
@@ -263,7 +262,7 @@ class TvLink extends Link {
 const root = document.documentElement;
 const COUCH = /^(https:\/\/raw\.githack\.com\/davu1davi\/ipad-tv\/|https:\/\/davu1davi\.github\.io\/ipad-tv\/|http:\/\/localhost:\d+\/)/;
 const HOSTS = ['netflix.com', 'youtube.com', 'spotify.com', 'disneyplus.com', 'hulu.com', 'primevideo.com', 'amazon.com', 'hbomax.com', 'max.com', 'peacocktv.com', 'paramountplus.com', 'apple.com', 'tubitv.com', 'espn.com', 'crunchyroll.com', 'twitch.tv', 'tiktok.com'];
-const okHost = u => { try { const x = new URL(u); return (x.protocol === 'https:' && HOSTS.some(d => x.hostname === d || x.hostname.endsWith('.' + d))) || (x.hostname === 'localhost' && location.hostname === 'localhost'); } catch { return false; } };
+const okHost = u => { try { const x = new URL(u); return (x.protocol === 'https:' && (typeof EXTENSION !== 'undefined' || HOSTS.some(d => x.hostname === d || x.hostname.endsWith('.' + d)))) || (x.hostname === 'localhost' && location.hostname === 'localhost'); } catch { return false; } };
 // Two ways in: the Userscripts extension (GM), or a Safari bookmark that loads live.js (window.__couch).
 const MARK = typeof BOOKMARK !== 'undefined' && window.__couch;
 const load = async () => { if (MARK) return { url: location.href, saver: true, sid: 'mark', at: Date.now(), ...NAMES.find(n => n.re.test(location.hostname)), ...MARK }; try { return JSON.parse(await GM.getValue('session', 'null')); } catch { return null; } };
@@ -330,14 +329,74 @@ function onCouch() {
     let d; try { d = JSON.parse(root.dataset.couchGo); } catch { return; }
     if (!okHost(d.url) || !COUCH.test(d.home)) return;
     await save({ ...d, sid: rid(8), at: Date.now() });
+    if (EXT) await chrome.runtime.sendMessage({ site: 1 }).catch(() => {}); // the add-on may now work in this tab, and in no other
     full(); location.href = d.url;
   });
+  if (EXT) chrome.runtime.sendMessage({ home: 1 }).catch(() => {});
   const ready = async () => {
     const s = await load(); if (!s) return;
     await save(null);
     if (s.pending) { root.dataset.couchPending = JSON.stringify(s.pending); dispatchEvent(new Event('couch-pending')); }
   };
   root.dataset.couchReady ? ready() : addEventListener('couch-ready', ready, { once: true });
+}
+
+// ---------- websites people added themselves ----------
+const KNOWN = HOSTS.some(d => location.hostname === d || location.hostname.endsWith('.' + d)), ANY = EXT && !KNOWN; // ANY: a site we know nothing about
+const guarded = new WeakSet(); if (EXT) document.addEventListener('encrypted', e => guarded.add(e.target), true); // copy-protected: those are left alone
+// Sends the picture of one video to the second screens, live. The sound stays here.
+class Caster {
+  constructor(tell) { this.tell = tell; this.to = new Map(); }
+  start(id, v) {
+    this.stop(id); let track;
+    try { if (v.mediaKeys || guarded.has(v)) return this.tell({ id, no: 'locked' }); if (this.v !== v || this.src !== v.currentSrc || this.track?.readyState !== 'live') { this.track = v.captureStream().getVideoTracks()[0]; this.v = v; this.src = v.currentSrc; } track = this.track; }
+    catch (e) { return this.tell({ id, no: e.name === 'SecurityError' ? 'refused' : 'locked' }); }
+    if (!track) return this.tell({ id, no: 'wait' });
+    const n = rid(6), pc = new RTCPeerConnection({ iceServers: ICE }), x = { n, pc, ice: [], v }; this.to.set(id, x); track.contentHint = 'motion';
+    const s = pc.addTrack(track, new MediaStream([track])); pc.onicecandidate = e => e.candidate && this.tell({ id, n, c: e.candidate.toJSON() });
+    pc.onconnectionstatechange = () => { if (/failed|closed/.test(pc.connectionState) && this.to.get(id) === x) { this.stop(id); this.tell({ id, lost: 1 }); } };
+    try { const q = s.getParameters(); q.degradationPreference = 'maintain-framerate'; Object.assign(q.encodings[0] ||= {}, { maxBitrate: 4e6, scaleResolutionDownBy: Math.max(1, (v.videoWidth || 1280) / 1280) }); s.setParameters(q).catch(() => {}); } catch {}
+    pc.createOffer().then(d => pc.setLocalDescription(d)).then(() => this.tell({ id, n, d: { type: 'offer', sdp: pc.localDescription.sdp } })).catch(() => this.stop(id));
+  }
+  got(id, m) { const x = this.to.get(id); if (!x || m.n !== x.n) return; if (m.d) x.pc.setRemoteDescription(m.d).then(() => { x.ok = true; x.ice.splice(0).forEach(c => x.pc.addIceCandidate(c).catch(() => {})); }).catch(() => {}); else if (m.c) x.ok ? x.pc.addIceCandidate(m.c).catch(() => {}) : x.ice.push(m.c); }
+  stop(id) { const x = this.to.get(id); this.to.delete(id); x?.pc.close(); }
+  end() { for (const id of [...this.to.keys()]) this.stop(id); }
+}
+// Inside a frame on such a site, where the player often is: tell the page around it what plays, and do what it asks.
+async function onInner() {
+  if (!EXT || !await chrome.runtime.sendMessage({ mine: 1 }).catch(() => false)) return;
+  const up = m => chrome.runtime.sendMessage({ up: m }).catch(() => {}), area = v => v.clientWidth * v.clientHeight + (v.paused ? 0 : 1e4);
+  const vid = () => [...document.querySelectorAll('video')].filter(v => v.clientWidth > 120).sort((a, b) => area(b) - area(a))[0];
+  const cast = new Caster(m => up({ cast: m }));
+  const report = () => { const v = vid(); up({ iw: innerWidth, ih: innerHeight, v: v && { paused: v.paused, t: v.currentTime, d: v.duration === Infinity ? -1 : v.duration || 0, muted: v.muted, vol: v.volume, w: v.clientWidth, h: v.clientHeight, rs: v.readyState, src: v.currentSrc.slice(-60) } }); };
+  for (const e of ['play', 'playing', 'pause', 'seeked', 'loadedmetadata', 'volumechange']) document.addEventListener(e, report, true);
+  chrome.runtime.onMessage.addListener(({ down: m }) => {
+    if (!m) return; const v = vid();
+    if (m.cast) m.cast.go ? v && cast.start(m.cast.id, v) : m.cast.stop ? cast.stop(m.cast.id) : cast.got(m.cast.id, m.cast);
+    else if (!v) return; else if (m.play) v.play().then(() => up({ done: m.play }), e => up({ done: m.play, err: e.name }));
+    else if (m.pause) v.pause(); else if (m.to != null) v.currentTime = m.to; else if (m.muted != null) v.muted = m.muted; else if (m.vol != null) v.volume = m.vol;
+    setTimeout(report, 120);
+  });
+  report(); setInterval(report, 1000);
+}
+// What the page around it sees of that video: it answers like a video of its own.
+class Inner {
+  constructor(f) { this.f = f; this.tagName = 'VIDEO'; this.far = true; this.waits = new Map(); this.parentElement = null; }
+  down(m) { chrome.runtime.sendMessage({ down: m, f: this.f }).catch(() => {}); }
+  take(m) { this.at = Date.now(); this.iw = m.iw; this.ih = m.ih; this.m = m.v; }
+  get fresh() { return !!this.m && Date.now() - this.at < 3500; }
+  get frame() { const d = e => { const r = e.getBoundingClientRect(); return Math.abs(r.width - this.iw) + Math.abs(r.height - this.ih); }; return [...document.querySelectorAll('iframe')].filter(e => e.clientWidth > 120).sort((a, b) => d(a) - d(b))[0]; }
+  get isConnected() { return this.fresh; }
+  get currentSrc() { return this.m.src || 'x'; } get srcObject() { return null; } get readyState() { return this.m.rs; } get seeking() { return false; }
+  get paused() { return this.m.paused; } get duration() { return this.m.d < 0 ? Infinity : this.m.d || NaN; }
+  get currentTime() { return this.m.t + (this.m.paused ? 0 : (Date.now() - this.at) / 1000); } set currentTime(t) { this.m.t = t; this.at = Date.now(); this.down({ to: t }); }
+  get muted() { return this.m.muted; } set muted(x) { this.m.muted = x; this.down({ muted: x }); }
+  get volume() { return this.m.vol; } set volume(x) { this.m.vol = x; this.down({ vol: x }); }
+  pause() { this.m.paused = true; this.down({ pause: 1 }); }
+  play() { const k = rid(4); return new Promise((ok, no) => { this.waits.set(k, e => e ? no(Object.assign(new Error(e), { name: e })) : (this.m.paused = false, ok())); this.down({ play: k }); setTimeout(() => { if (this.waits.delete(k)) no(new Error('quiet')); }, 2500); }); }
+  done(k, err) { const f = this.waits.get(k); this.waits.delete(k); f?.(err); }
+  getBoundingClientRect() { return this.frame?.getBoundingClientRect() || new DOMRect(); }
+  dispatchEvent() {}
 }
 
 // Netflix breaks if anyone moves its video directly, so skipping goes through Netflix's own player. Runs in the page itself.
@@ -402,14 +461,17 @@ async function onSite() {
     const H = innerHeight, face = el => { if (!/^(checkbox|radio)$/.test(el.type) || shown(el)) return el; const l = el.labels?.[0]; return l && box(l).w >= 14 && box(l).h >= 14 && getComputedStyle(l).visibility !== 'hidden' && !l.querySelector(PICK) ? l : el; };
     const all = [...deep(document, PICK)].map(face).filter(el => { const r = box(el); return r.t < H * 2 && r.t + r.h > -H && r.w < innerWidth * .98 && (el.tagName === 'LABEL' || shown(el)) && !doubled(el); });
     const dialog = dialogOpen();
+    if (ANY) all.push(...[...document.querySelectorAll('iframe,video')].filter(el => box(el).w > 200 && box(el).h > 110 && shown(el))); // a player can be a frame
     const inside = dialog && all.filter(el => dialog.contains(el));
     return inside?.length ? inside : all.filter(el => !(all.includes(el.parentElement) && box(el.parentElement).w - box(el).w < 8));
   };
-  const video = () => { let best = null, size = 0; for (const v of deep(document, 'video,audio')) { const r = box(v), n = r.w * r.h + (v.paused ? 0 : 1e4) + (v.duration ? 1 : 0); if (n > size) { best = v; size = n; } } return best; };
+  const inner = new Map(); // players inside frames, on websites people added
+  const video = () => { let best = null, size = 0; for (const v of deep(document, 'video,audio')) { const r = box(v), n = r.w * r.h + (v.paused ? 0 : 1e4) + (v.duration ? 1 : 0); if (n > size) { best = v; size = n; } } for (const v of inner.values()) if (v.fresh && v.m.w * v.m.h + (v.paused ? 0 : 1e4) + 1 > size) { best = v; size = v.m.w * v.m.h + (v.paused ? 0 : 1e4) + 1; } return best; };
   // A real show, not the silent trailer behind a browse page: go by the address first, then by length and sound.
   const showing = () => !!document.querySelector('.dv-player-fullscreen') || /(^|\/)(watch|play|playback|player|shorts|live|video|videos|site-watch\.html)(\/|$)/i.test(location.pathname) && !/\/(home|browse|hub)(\/|$)/i.test(location.pathname);
   const watching = v => {
     if (!v || v.tagName !== 'VIDEO' || !(v.currentSrc || v.srcObject || v.duration)) return false;
+    if (ANY) { const r = box(v); return r.w > innerWidth * .3 && r.h > innerHeight * .25 && !v.muted && (v.duration > 60 || v.duration === Infinity) && (!v.paused || v.currentTime > 0); }
     const r = box(v), known = showing(); if (r.w < innerWidth * (known ? .4 : .8) || r.h < innerHeight * (known ? .25 : .45)) return false;
     return known || (!v.muted && (v.duration > 600 || v.duration === Infinity));
   };
@@ -506,6 +568,8 @@ async function onSite() {
   function press(el) {
     if (trail.at(-1)?.n !== nameOf(el)) trail = [...trail, { n: nameOf(el), y: box(el).y + scrollY }].slice(-8); halted = false; try { sessionStorage.setItem('couch.trail', JSON.stringify(trail)); } catch {}
     if (/^(INPUT|TEXTAREA)$/.test(el.tagName)) { el.focus(); return push(); }
+    if (ANY) { const a = el.closest('a'); if (a?.target) a.target = '_self'; filled = ''; } // stay in this tab, the only one the phone can reach
+    if (ANY && /^(IFRAME|VIDEO)$/.test(el.tagName)) { const v = el.tagName === 'VIDEO' ? el : [...inner.values()].find(x => x.fresh && x.frame === el); return v ? v.paused ? start(v) : v.pause() : tapAt(el); }
     const go = () => { mouse(el, 'pointerdown', PointerEvent); mouse(el, 'mousedown'); mouse(el, 'pointerup', PointerEvent); mouse(el, 'mouseup'); el.click(); setTimeout(settle, 900); setTimeout(settle, 3000); };
     awake() || calm && !starts(el) ? go() : wakeUp().then(go); // a show is about to start: make sure it may have sound
   }
@@ -524,8 +588,15 @@ async function onSite() {
   let touched = false, wanted = false, halted = false; // halted: someone paused on purpose, so leave it be
   addEventListener('pointerup', e => { if (!e.isTrusted) return; touched = true; // the phone's presses come through here too, and don't count
     msg.classList.remove('on'); const v = video(); if (watching(v)) { if (v.paused && wanted) v.play().catch(() => {}); if (!EXT) try { (root.requestFullscreen || root.webkitRequestFullscreen)?.call(root)?.catch?.(() => {}); } catch {} } wanted = false; push(); }, true);
-  function settle() { const v = video(); if (watching(v) && v.paused && !touched && !halted) start(v); push(); }
-  function start(v, tried) { v.play().then(() => { wanted = false; push(); }, async e => { if (e.name === 'NotAllowedError') { if (EXT && !tried && await wakeUp()) return start(v, true); wanted = true; say(EXT ? 'Click once to start. The phone does the rest.' : 'Tap the iPad once to start. The phone does the rest.', 9000); push(); } }); }
+  function settle() { const v = video(); if (watching(v) && v.paused && !touched && !halted) start(v); else if (ANY && v && here.size) fill(v); push(); }
+  // A real press at that spot, made by the add-on: the only way into a player in a frame that has not been touched yet.
+  const tapAt = async el => { const r = box(el); await chrome.runtime.sendMessage({ click: [Math.round(r.x), Math.round(r.y)] }).catch(() => {}); for (const ms of [900, 2500]) setTimeout(settle, ms); };
+  let filled = ''; // a video started from the phone fills the screen, once; Back makes it small again
+  async function fill(v) {
+    if (!ANY || gone || document.fullscreenElement || filled === location.href || !watching(v) || v.paused) return; filled = location.href;
+    try { if (!navigator.userActivation.isActive) await chrome.runtime.sendMessage('touch'); await (v.far ? v.frame : v).requestFullscreen(); } catch {}
+  }
+  function start(v, tried) { v.play().then(() => { wanted = false; setTimeout(fill, 300, v); push(); }, async e => { if (v.far && !tried) return tapAt(v); if (e.name === 'NotAllowedError') { if (EXT && !tried && await wakeUp()) return start(v, true); wanted = true; say(EXT ? 'Click once to start. The phone does the rest.' : 'Tap the iPad once to start. The phone does the rest.', 9000); push(); } }); }
 
   for (const ms of [1500, 4000]) setTimeout(() => {
     settle(); // the page we just arrived on may be a show that Safari held back
@@ -556,6 +627,7 @@ async function onSite() {
 
   async function leave(pending) { if (gone) return; gone = true; clearInterval(timer); link.all({ t: '$move' }); try { sessionStorage.removeItem('couch.sid'); } catch {} await save({ pending, at: Date.now() }); const home = COUCH.test(s.home) ? s.home : 'https://davu1davi.github.io/ipad-tv/v3/index.html?tv'; setTimeout(() => { location.href = home + (MARK ? '#from=' + encodeURIComponent(JSON.stringify(pending || 0)) : ''); }, 80); }
   function back() {
+    if (ANY && document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
     if (browse && watching(video())) { browse = false; at = null; ring.classList.remove('on'); return; }
     if (prime && watching(video())) { // close the player, not the page
       wiggle(); const x = first('[class*="closebutton"] button,button[class*="closebutton"],[class*="close-button"]') || button(/^(close|close player|exit player|exit)$/i); if (x) x.click();
@@ -617,7 +689,7 @@ async function onSite() {
 
   // ---------- the same link the TV uses ----------
   const COLORS = ['#ff5d5d', '#4da3ff', '#ffc53d', '#3dd68c', '#f076c0', '#a78bfa', '#5ad7d7', '#f4f4f5'];
-  const people = new Map((s.people || []).map(p => [p.id, p])), here = new Set(), screens = new Set();
+  const people = new Map((s.people || []).map(p => [p.id, p])), here = new Set(), screens = new Set(), casts = new Map(); let castNo = '';
   let named = ['', '']; // the show's name is only on screen now and then: remember it
   const title = () => { const box0 = calm && document.querySelector(NAMED), bits = box0 ? [...box0.querySelectorAll('h4,span')].filter(x => !x.children.length) : [], n = box0 && (bits.length ? bits : [box0]).map(x => x.textContent.trim()).filter(Boolean).join(', '); if (n) named = [location.pathname, n]; if (named[0] === location.pathname) return named[1].slice(0, 120); let t; try { t = navigator.mediaSession?.metadata?.title; } catch {} t ||= document.title.replace(/\s*[|•–-]\s*(Netflix|YouTube|Disney\+|Hulu|Prime Video|HBO Max|Max|Peacock|Paramount\+|Apple TV|Tubi|ESPN|Crunchyroll|Twitch|Spotify|TikTok).*$/i, '').trim(); return t && t !== s.name ? t.slice(0, 120) : s.name; };
   function state() {
@@ -625,7 +697,7 @@ async function onSite() {
     return { t: 'state', layer: 'ext', ext: s.name, now: { id: 'ext:' + s.name, k: 'ext', t: on ? title() : s.name, s: s.name, c: s.c, playing: !!on && !v.paused, pos: on ? n(v.currentTime) : 0, dur: on ? n(v.duration) : 0, seek: !netflix || !!on && nf({}) },
       typing: typable() ? { v: typable().value, ph: typable().placeholder || 'Type here' } : undefined, secret: pin(pw) ? 'pin' : pw && !typable() && /^(password|email|tel)$/.test(pw.type) || undefined, tap: wanted || undefined,
       watch: netflix ? { u: on && /^\/(\w\w(-\w\w)?\/)?watch\/\d+/.test(location.pathname) ? 'https://www.netflix.com/watch/' + location.pathname.match(/watch\/(\d+)/)[1] : '', playing: !!on && !v.paused && !v.seeking && v.readyState > 2, pos: on ? n(v.currentTime) : 0, at: Date.now() } : undefined, // for a second screen that plays its own copy
-      helper: true, canFull: EXT || undefined, tvName: EXT ? 'Computer' : 'iPad', saver: s.saver, city: s.city, key: s.key, muted: !!v?.muted, vol, volNote, queue: [], people: [...here].map(id => people.get(id)) };
+      any: ANY || undefined, cast: ANY && screens.size ? castNo || 'on' : undefined, helper: true, canFull: EXT || undefined, tvName: EXT ? 'Computer' : 'iPad', saver: s.saver, city: s.city, key: s.key, muted: !!v?.muted, vol, volNote, queue: [], people: [...here].map(id => people.get(id)) };
   }
   let last = '', heard = null; // the last player we set the volume on
   const push = () => { const m = state(); last = JSON.stringify([m.now.t, m.now.playing, m.typing?.ph, m.secret, m.tap, m.now.dur | 0]); link.all(m); };
@@ -637,8 +709,9 @@ async function onSite() {
       who.name = String(m.name || 'Phone').slice(0, 14); here.add(p.id);
       link.send(p.id, { t: 'you', color: who.color, name: who.name }); link.send(p.id, { t: 'pad', pad: null }); link.send(p.id, state());
     },
-    leave(p) { here.delete(p.id); screens.delete(p.id); },
+    leave(p) { here.delete(p.id); screens.delete(p.id); casts.delete(p.id); },
     message(p, m) {
+      if (!gone && m.t === 'cast' && screens.has(p.id)) return castTo(p.id, m);
       if (gone || screens.has(p.id)) return;
       if (m.t === 'key') key(m.k); else if (m.t === 'cmd') command(m); else if (m.t === 'type') type(m); else if (m.t === 'react') react(String(m.e).slice(0, 8));
       else if (m.t === 'play' && m.item) leave(m.item);
@@ -647,6 +720,23 @@ async function onSite() {
   });
   setInterval(() => { const v = video(); if (vol < 100 && v && v !== heard) { heard = v; mixer(v, vol); } if (gone || !here.size) return; const m = state(), sig = JSON.stringify([m.now.t, m.now.playing, m.typing?.ph, m.secret, m.tap, m.now.dur | 0]); if (sig !== last) push(); }, 1000);
   setInterval(() => { if (!gone && here.size) push(); }, 10000);
+  // ---------- the second screen sees the video that plays here ----------
+  const own = ANY && new Caster(m => castFrom(m, null));
+  function castTo(id, m) { const c = casts.get(id); if (!c) return; if (c.v.far) c.v.down({ cast: { ...m, t: undefined, id } }); else own.got(id, m); }
+  function castFrom(m, v) { const c = casts.get(m.id); if (!c || (c.v.far ? c.v : null) !== v) return; if (m.no || m.lost) { c.again = Date.now() + (m.no === 'wait' || m.lost ? 1500 : 15000); c.src = ''; castNo = m.no && m.no !== 'wait' ? m.no : ''; tellScreens(); } else { castNo = ''; link.send(m.id, { t: 'cast', n: m.n, d: m.d, c: m.c }); } }
+  if (ANY) setInterval(() => {
+    if (gone || !screens.size) return; const v = video(), good = v && v.tagName === 'VIDEO' && v.readyState > 1 && box(v).w > innerWidth * .2 && (!v.paused || casts.size);
+    if (!good) return; for (const id of screens) {
+      const c = casts.get(id), src = v.currentSrc; if (c && c.v === v && c.src === src || c?.again > Date.now()) continue;
+      if (c) c.v.far ? c.v.down({ cast: { id, stop: 1 } }) : own.stop(id);
+      casts.set(id, { v, src }); v.far ? v.down({ cast: { id, go: 1 } }) : own.start(id, v);
+    }
+  }, 700);
+  if (ANY) chrome.runtime.onMessage.addListener(({ up: m, f }) => {
+    if (!m || !f) return; let v = inner.get(f); if (!v) inner.set(f, v = new Inner(f));
+    if (m.cast) return castFrom(m.cast, v); if (m.done) return v.done(m.done, m.err);
+    v.take(m); if (v === video()) tellScreens();
+  });
   const tellScreens = () => { if (!gone && screens.size) { const m = state(); for (const id of screens) link.send(id, m); } };
   setInterval(tellScreens, 1200); for (const e of ['play', 'playing', 'pause', 'seeking', 'seeked', 'waiting']) document.addEventListener(e, x => x.target === video() && tellScreens(), true);
   if (MARK) say('Your phone is in control', 3500);
@@ -655,6 +745,6 @@ async function onSite() {
 }
 
 if (MARK && COUCH.test(location.href) && !/^\/_t\//.test(location.pathname)) { root.dataset.couchMark = '1'; dispatchEvent(new Event('couch-mark')); } // tried out on the setup page
-else if (window.top !== window) onFrame(); else if (MARK && MARK.follow) onFollow(); else if (COUCH.test(location.href) && !/^\/_t\//.test(location.pathname)) onCouch(); else onSite();
+else if (window.top !== window) { onFrame(); onInner(); } else if (MARK && MARK.follow) onFollow(); else if (COUCH.test(location.href) && !/^\/_t\//.test(location.pathname)) onCouch(); else onSite();
 
 })();

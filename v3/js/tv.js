@@ -1,7 +1,7 @@
 import { $, h, icon, store, clock, dark, webURL, PLAYER_COLORS, drawQR, keepUp, catchUp, VERSION, addonNews } from './ui.js';
 import { SHELVES, find, parseM3U, website, driven, withSites, ADDSITE } from './catalog.js';
 import { LOGOS } from './logos.js';
-import { TvLink, RemoteLink, rid, cleanCode } from './link.js';
+import { TvLink, RemoteLink, rid, cleanCode, ICE } from './link.js';
 import { Follower, device } from './sync.js';
 import { Deck } from './players.js';
 import { Speaker } from './speaker.js';
@@ -184,6 +184,8 @@ function closeOver() { over = null; $('#launch').hidden = $('#pair').hidden = tr
 // Netflix and friends refuse to run inside another page. With the Couch helper installed in Safari
 // (helper/couch.user.js) the TV simply goes there, the phone keeps control, and Home comes back.
 // Without it, iPadOS wants a finger to open another app, so we offer one big button.
+const anywhere = url => canPress() && url.startsWith('https:') && newer(document.documentElement.dataset.couchVersion, '1.9.0'); // the add-on since 1.9 works on any website
+const newer = (a, b) => String(a || 0).localeCompare(b, 'en', { numeric: true }) >= 0;
 const helper = () => document.documentElement.dataset.couchHelper;
 const full = () => { if (document.documentElement.dataset.couchFull) return dispatchEvent(new Event('couch-full')); const d = document.documentElement; try { (d.requestFullscreen || d.webkitRequestFullscreen)?.call(d)?.catch?.(() => {}); } catch {} };
 // The add-on can make the one press Chrome wants before it allows sound, so nobody has to reach for the computer.
@@ -202,7 +204,7 @@ async function launch(item) {
   over = 'launch'; el.dataset.t = item.t; el.hidden = false; el.style.setProperty('--c', item.c);
   const turn = launch.turn = {};
   const ready = async () => { push(); const ok = await reach(url); if (launch.turn !== turn || over !== 'launch') return false; if (!ok) { closeOver(); toast(`No internet right now, so ${item.t} can't open`, '#ff5d5d'); push(); } return ok; };
-  const mark = !helper() && store.get('mark', '') === code && !item.nomark, hand = !driven(url) && !mark, pc = device() === 'Computer'; // hand: a phone can't take over there
+  const mark = !helper() && store.get('mark', '') === code && !item.nomark, hand = !driven(url) && !mark && !anywhere(url), pc = device() === 'Computer'; // hand: a phone can't take over there
   el.dataset.hand = hand ? 1 : '';
   if (helper() && !hand) {
     el.replaceChildren(h('h1', {}, item.t), h('p', {}, 'Opening. Your phone stays in control.'));
@@ -213,7 +215,7 @@ async function launch(item) {
     return;
   }
   // Same window, no setup. With the Couch bookmark the phone can take over there; without it, touch works and Safari's back arrow returns.
-  el.replaceChildren(h('h1', {}, item.t), h('p', {}, ...(hand && pc ? ['Opening here. Use the computer for this one. To come back to Couch, swipe right with two fingers, or hold ⌘ and press [.'] : pc ? [mark ? 'When it opens, click Couch in your bookmarks bar. ' : 'Opening here. ', 'To make this automatic, tap More on your phone, then Make it automatic.'] : mark ? ['When it opens, tap ', h('b', {}, 'Couch'), " in Safari's Favorites. Then your phone is in control."] : ["Opening here. To come back to Couch, tap Safari's back arrow."])));
+  el.replaceChildren(h('h1', {}, item.t), h('p', {}, ...(hand && pc ? [helper() ? 'Opening here. Update the Couch add-on and your phone can control this one too: tap More on your phone. To come back to Couch, swipe right with two fingers, or hold ⌘ and press [.' : 'Opening here. Use the computer for this one. To come back to Couch, swipe right with two fingers, or hold ⌘ and press [.'] : pc ? [mark ? 'When it opens, click Couch in your bookmarks bar. ' : 'Opening here. ', 'To make this automatic, tap More on your phone, then Make it automatic.'] : mark ? ['When it opens, tap ', h('b', {}, 'Couch'), " in Safari's Favorites. Then your phone is in control."] : ["Opening here. To come back to Couch, tap Safari's back arrow."])));
   try { sessionStorage.setItem('couch.on', 1); } catch {}
   const shown = Date.now(); if (!await ready()) return; await new Promise(r => setTimeout(r, Math.max(0, 2000 - (Date.now() - shown)))); if (launch.turn !== turn || over !== 'launch') return;
   link.all({ t: '$move' }); setTimeout(() => { location.href = url; }, 200);
@@ -326,7 +328,8 @@ function mirrorLink() {
     film: s => { const v = $('#mir'); v.srcObject = s; v.play().catch(() => {}); },
     message(m) {
       if (m.t === 'sync') { deck.hush(m.sound !== id); follower.set(m); follower.mirror(m); }
-      else if (m.t === 'scr') { beside = ''; mirrorScreen(m); }
+      else if (m.t === 'cast') castIn(m);
+      else if (m.t === 'scr') { beside = ''; if (cast) castOff(); mirrorScreen(m); }
       else if (m.t === 'state' && m.layer === 'ext') alongside(m);
       else if (m.t === 'lists') { mine.splice(0, mine.length, ...m.mine); sites.splice(0, sites.length, ...(m.sites || [])); recent = m.recent; spotItems = m.spot || []; drawRows(); }
       else if (m.t === 'toast') toast(m.text, m.color, m.key);
@@ -340,9 +343,26 @@ function mirrorLink() {
   setInterval(() => { if (deck.item && !deck.silent && deck.started && ['sp', 'radio'].includes(deck.kind)) l.send({ t: 'spk', playing: deck.playing, pos: deck.pos, dur: deck.dur }); }, 1500);
   return l;
 }
+// A website on the main screen: the add-on there sends us the video that plays on it, live.
+let cast = null;
+function castIn(m) {
+  const v = $('#cast');
+  if (m.d) {
+    cast?.pc.close(); const pc = new RTCPeerConnection({ iceServers: ICE }), c = cast = { pc, n: m.n, ice: [], ok: false };
+    pc.onicecandidate = e => e.candidate && link.send({ t: 'cast', n: c.n, c: e.candidate.toJSON() });
+    pc.ontrack = e => { try { e.receiver.jitterBufferTarget = 0; } catch {} v.srcObject = new MediaStream([e.track]); v.onplaying = () => { if (cast === c) v.hidden = false; }; v.play().catch(() => {}); };
+    pc.onconnectionstatechange = () => { if (cast === c && /failed|closed/.test(pc.connectionState)) castOff(); };
+    pc.setRemoteDescription(m.d).then(() => { c.ok = true; c.ice.splice(0).forEach(x => pc.addIceCandidate(x).catch(() => {})); return pc.createAnswer(); }).then(d => pc.setLocalDescription(d)).then(() => link.send({ t: 'cast', n: c.n, d: { type: 'answer', sdp: pc.localDescription.sdp } })).catch(() => {});
+  } else if (m.c && cast && m.n === cast.n) cast.ok ? cast.pc.addIceCandidate(m.c).catch(() => {}) : cast.ice.push(m.c);
+}
+function castOff() { cast?.pc.close(); cast = null; $('#cast').hidden = true; $('#cast').srcObject = null; }
 // Netflix can't be mirrored, but this screen can play its own copy, signed in like any other, and the Couch bookmark keeps it level with the main one.
 let beside = '';
 function alongside(m) {
+  if (!m.any) castOff(); else {
+    const el = $('#launch'), k = 'w' + m.ext + m.cast; if (beside === k) return; beside = k; over = 'launch'; el.hidden = false; $('#mirror').hidden = true; el.style.setProperty('--c', /^#[0-9a-f]{6}$/i.test(m.now?.c) ? m.now.c : '#33333a');
+    return el.replaceChildren(h('h1', {}, String(m.ext).slice(0, 40)), h('p', {}, m.cast === 'locked' ? 'This video is copy-protected, so it only plays on the main screen.' : m.cast === 'refused' ? "This website doesn't let its video be shared, so it only plays on the main screen." : 'Start a video on the main screen. It shows here too.'));
+  }
   if (m.ext === 'Prime Video') { // its website doesn't play on an iPad, its app does: one tap looks up the same title there
     const t = m.now?.dur > 0 ? String(m.now.t || '').split(',')[0].trim().slice(0, 80) : '', k = 'p' + t, el = $('#launch'); if (beside === k) return; beside = k; over = 'launch'; el.hidden = false; $('#mirror').hidden = true; el.style.setProperty('--c', '#1a98ff');
     return el.replaceChildren(h('h1', {}, t || 'Prime Video'), h('p', {}, device() === 'Computer' ? "Prime Video can't be mirrored to this computer." : t ? "Prime Video can't be mirrored, but you can play the same thing in the Prime Video app here. Press play on both together." : 'Pick something on the main screen, then you can open it here too.'), t && device() !== 'Computer' && h('a.go', { href: 'https://www.primevideo.com/search?phrase=' + encodeURIComponent(t) }, 'Find it in the Prime Video app'));

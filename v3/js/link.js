@@ -13,7 +13,7 @@ const BROKERS = (local && params.get('broker')?.split(',')) || [
   'wss://broker.hivemq.com:8884/mqtt',
 ];
 const RELAY_ONLY = local && params.has('relay');
-const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
+export const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 const now = () => Date.now();
