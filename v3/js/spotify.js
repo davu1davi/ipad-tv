@@ -42,7 +42,7 @@ async function token(body) {
 let renewing;
 const renew = () => (renewing ||= token({ grant_type: 'refresh_token', refresh_token: store.get('spTok', null)?.r }).finally(() => (renewing = null)));
 
-export async function pass() { const t = store.get('spTok', null); if (!t?.r) return null; if (Date.now() > t.e - 12e4) await renew(); return store.get('spTok', null)?.a; }
+export async function pass(fresh) { const t = store.get('spTok', null); if (!t?.r) return null; if (fresh || Date.now() > t.e - 12e4) await renew(); return store.get('spTok', null)?.a; }
 
 async function api(method, path, body, again) {
   let t = store.get('spTok', null); if (!t?.r) throw new SpotError('signin', 'Connect Spotify first');
@@ -89,12 +89,12 @@ export class Player {
   // on: { tell(report), asleep(item | null), problem(text), quiet() }
   constructor(on) { Object.assign(this, { on, cur: null, item: null, want: false, told: null, jumps: 0, job: Promise.resolve(), n: 0 }); }
   follow(m) { // m: what the TV is showing right now
-    if (!m.item || m.item.k !== 'sp') { if (this.cur) this.leave(); this.told = null; return; }
+    if (!m.item || m.item.k !== 'sp') { if (this.cur) this.leave(); store.set('spCur', null); this.told = null; return; }
     const was = this.told; this.told = m.playing;
     if (m.item.id !== this.cur) {
-      const same = sessionStorage.getItem('couch.spCur') === m.item.id && !this.cur; // this page was only reloaded
+      const same = !this.cur && (store.get('spCur', null) === m.item.id || !!m.local); // this page was only reloaded, or closed and opened again: the music is already on
       this.cur = m.item.id; this.item = m.item; this.jumps = m.jumps; this.want = true; this.on.quiet();
-      sessionStorage.setItem('couch.spCur', this.cur);
+      store.set('spCur', this.cur);
       if (same) { this.want = m.playing; return this.look(200); }
       return this.start();
     }
@@ -109,7 +109,8 @@ export class Player {
       const body = type === 'collection' ? { uris: ((await api('GET', '/me/tracks?limit=50'))?.items || []).map(x => x.track?.uri).filter(Boolean) } : ['track', 'episode'].includes(type) ? { uris: [`spotify:${type}:${id}`] } : { context_uri: `spotify:${type}:${id}` };
       if (body.uris && !body.uris.length) throw new SpotError('empty', 'There are no liked songs yet');
       const dev = await pickDevice(this.on.where?.()); if (this.item !== item) return;
-      for (let n = 0; ; n++) try { await api('PUT', '/me/player/play?device_id=' + encodeURIComponent(dev), body); break; } catch (e) { if (e.why !== 'asleep' || n > 2 || this.item !== item) throw e; await new Promise(r => setTimeout(r, 1200)); } // a player that just started needs a moment this.asleep = false; this.on.asleep(null);
+      for (let n = 0; ; n++) try { await api('PUT', '/me/player/play?device_id=' + encodeURIComponent(dev), body); break; } catch (e) { if (e.why !== 'asleep' || n > 2 || this.item !== item) throw e; await new Promise(r => setTimeout(r, 1200)); } // a player that just started needs a moment
+      this.asleep = false; this.on.asleep(null);
     });
   }
   move() { if (this.cur && !this.asleep) this.run(async () => api('PUT', '/me/player', { device_ids: [await pickDevice(this.on.where?.())], play: this.want })); } // sound was switched to another device
@@ -142,6 +143,6 @@ export class Player {
     }, ms);
   }
   wake() { if (!this.cur) return; if (this.asleep) this.start(); else this.look(100); } // back on this page
-  drop() { this.cur = this.item = null; this.asleep = this.heard = this.local = false; this.n++; clearTimeout(this.timer); sessionStorage.removeItem('couch.spCur'); this.on.asleep(null); }
+  drop() { this.cur = this.item = null; this.asleep = this.heard = this.local = false; this.n++; clearTimeout(this.timer); store.set('spCur', null); this.on.asleep(null); }
   leave() { const quiet = this.asleep || !this.want || this.local; this.drop(); if (!quiet) this.job = this.job.then(() => (this.cur ? null : api('PUT', '/me/player/pause'))).catch(() => {}); }
 }

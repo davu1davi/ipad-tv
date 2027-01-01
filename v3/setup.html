@@ -30,6 +30,12 @@ textarea{width:100%;height:92px;margin-top:12px;border:0;border-radius:16px;back
   <h1>Netflix and Disney+ in Couch</h1>
   <p>Do this once, on the iPad, in Safari. Nothing to install. You make one bookmark, and tapping it hands Netflix, Disney+, Hulu, Prime Video and others to your phone.</p>
   <div id="done" hidden><b>It works.</b> Now open Couch and pick Netflix. When it opens, tap the Couch bookmark once.<br><a class="go" href="index.html?tv">Open Couch</a></div>
+  <section id="other" hidden>
+    <ol>
+      <li><div><h2>Get Chrome</h2><p>Skip this if it's already on this computer.</p><a class="go" href="https://www.google.com/chrome/" target="_blank" rel="noopener">Get Chrome</a></div></li>
+      <li><div><h2>Open Couch there</h2><p>Copy this link, paste it into Chrome's address bar, and press Enter. The last steps are waiting there.</p><button class="go" id="copyl">Copy the link</button><p id="link" hidden></p></div></li>
+    </ol>
+  </section>
   <section id="pc" hidden>
     <ol>
       <li><div><h2>Download Couch</h2><p>Keep the file as it is. Don't open it.</p><a class="go" href="../helper/couch-chrome.zip" download>Download</a></div></li>
@@ -57,9 +63,10 @@ $('#text').value = text;
 const computer = !/iPad|iPhone|Android/.test(navigator.userAgent) && !(/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 if (computer) {
   const chromium = /Chrome\//.test(navigator.userAgent), edge = /Edg\//.test(navigator.userAgent), x = edge ? 'edge://extensions' : 'chrome://extensions';
-  $('#pc').hidden = false; $('#pad').hidden = $('#foot').hidden = true; $('#xurl').textContent = x; if (edge) $('#corner').textContent = 'left side';
+  $('#pc').hidden = !chromium; $('#other').hidden = chromium; $('#pad').hidden = $('#foot').hidden = true; $('#xurl').textContent = x; if (edge) $('#corner').textContent = 'left side';
   $('h1').textContent = 'Make it automatic';
-  $('main > p').textContent = chromium ? 'Do this once on this computer. After that Netflix, Disney+ and the others open full screen with your phone already in control. Nothing to click.' : 'This works in Chrome or Edge. Open this same page there first.';
+  $('main > p').textContent = chromium ? 'Do this once on this computer. After that Netflix, Disney+ and the others open full screen with your phone already in control. Nothing to click.' : 'Only Chrome can hand Netflix to your phone. It takes two minutes, once.';
+  $('#copyl').onclick = async () => { const u = location.href.split(/[?#]/)[0], b = $('#copyl'); try { await navigator.clipboard.writeText(u); b.textContent = 'Copied'; b.classList.add('done'); } catch { $('#link').hidden = false; $('#link').textContent = u; } };
   $('#copyx').onclick = async () => { try { await navigator.clipboard.writeText(x); $('#copyx').textContent = 'Copied'; $('#copyx').classList.add('done'); } catch {} };
 }
 $('#copy').onclick = async () => {

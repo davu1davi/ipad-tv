@@ -37,7 +37,7 @@ const deck = new Deck({
 deck.saver = settings.saver;
 // On a computer, a phone's Spotify can sound right here. An iPad refuses to start it by itself, so there the phone's Spotify app plays.
 const speaker = MIRROR || device() !== 'Computer' ? null : deck.sdk = new Speaker({
-  token: () => link.send(spot, { t: 'sptok' }), ready: dev => { if (spot) link.send(spot, { t: 'spdev', id: dev }); },
+  token: fresh => link.send(spot, { t: 'sptok', fresh: fresh || undefined }), ready: dev => { if (spot) link.send(spot, { t: 'spdev', id: dev }); },
   state: m => { if (deck.own && deck.item) { if (m) deck.report({ ...m, art: webURL(m.art) }); pushSoon(); } },
   ended: () => deck.own && next(true), tap: on => { if (on && !deck.own) return; $('#tapnote').hidden = !on; $('#tapnote').textContent = 'Click once to start the music'; }, problem: text => toast(text, '#ff5d5d'),
 });

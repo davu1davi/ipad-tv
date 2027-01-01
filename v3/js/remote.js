@@ -50,7 +50,7 @@ function hear(m) {
   else if (m.t === 'pad') showPad(m.pad);
   else if (m.t === 'connect') spotify.connected() ? offerSpotify() : connectSpotify();
   else if (m.t === 'sync') { if (spotify.connected()) player.follow(m.app === id ? m : {}); earSync(m); }
-  else if (m.t === 'sptok') spotify.pass().then(a => a && send({ t: 'sptok', a })).catch(() => {});
+  else if (m.t === 'sptok') spotify.pass(m.fresh).then(a => a && send({ t: 'sptok', a })).catch(() => {});
   else if (m.t === 'spdev') { webDev = m.id || null; for (const ok of webWait.splice(0)) ok(webDev); }
   else if (m.t === 'spot') player.next();
   else if (m.t === 'beep') { if (ears) synth.beep(...m.a); }
