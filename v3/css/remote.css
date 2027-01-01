@@ -107,3 +107,20 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;heigh
 #me{min-width:0;flex:0 1 auto}#me span{overflow:hidden;text-overflow:ellipsis}#plus{flex:none;width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,.1);display:grid;place-items:center;margin-right:auto}
 #addone{position:fixed;inset:0;z-index:40;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:calc(20px + var(--t)) 28px calc(20px + var(--b));text-align:center}#addone h1{font-size:36px;letter-spacing:-.05em}#addone p{color:#c9c9cf}#addone .qr{width:min(68vw,40vh);background:#fff;border-radius:24px;padding:20px;margin:10px 0}#addone .qr path{fill:#09090b}#addone .code{font-size:40px;letter-spacing:.12em;font-weight:600;margin-bottom:14px}#addone .x{position:absolute;right:20px;top:calc(12px + var(--t));width:48px;height:48px;border-radius:50%;background:var(--bg2);display:grid;place-items:center}
 #away p{margin-bottom:0}
+/* Typing needs the room more than the reactions do, and on a small screen more than the volume does. */
+#tab-remote #typebox:not([hidden])~#reacts{display:none!important}
+@media (max-height:600px){#tab-remote:has(#typebox:not([hidden])) #volume{display:none}#tab-remote{gap:8px}#padwrap{min-height:150px}#tab-remote:has(~#nowbar:not([hidden])) #reacts{display:none}}
+/* A phone held sideways: the pad on the left, everything else beside it. */
+@media (orientation:landscape) and (max-height:500px){
+  #tab-remote{display:flex;flex-flow:column wrap;justify-content:center;align-content:stretch;gap:8px 26px;padding:0 max(22px,var(--r)) 4px max(22px,var(--l));overflow:hidden}
+  #tab-remote>*{width:calc(56% - 13px)}
+  #padwrap{flex:0 0 100%;width:calc(44% - 13px);min-height:0}
+  .keys{gap:8px}.keys button{height:40px}#volume button{height:38px}.reacts button{height:34px;font-size:22px}
+  #typebox .big,#typebox input{height:42px;min-height:0}
+  #tabs{padding-block:0 max(4px,var(--b))}#tabs button{height:36px;display:flex;align-items:center;justify-content:center;gap:8px}
+  #tab-remote:not([hidden])~#nowbar{display:none}
+  #nowbar{min-height:42px;margin-bottom:4px;padding-block:4px}
+  #tab-remote:has(~#nowbar:not([hidden])) #reacts{display:flex}
+  #note{bottom:auto;top:max(8px,var(--t))}
+}
+@media (orientation:landscape) and (max-height:330px){#tab-remote #reacts,#tab-remote:has(~#nowbar:not([hidden])) #reacts{display:none}}

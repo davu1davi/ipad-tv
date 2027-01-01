@@ -345,9 +345,12 @@ async function onSite() {
   };
 
   // ---------- finding things on the page ----------
+  let hidden = [], scanned = -1e9; // hosts of shadow roots. Finding them reads the whole page, so one look serves for a moment
+  const hosts = node => { const out = []; for (const el of node.querySelectorAll('*')) if (el.shadowRoot && el !== hostEl) out.push(el, ...hosts(el.shadowRoot)); return out; };
   const deep = function* (node, sel) { // some players hide their buttons inside shadow roots
     yield* node.querySelectorAll(sel);
-    for (const el of node.querySelectorAll('*')) if (el.shadowRoot && el !== hostEl) yield* deep(el.shadowRoot, sel);
+    if (performance.now() - scanned > 400) { hidden = hosts(document); scanned = performance.now(); }
+    for (const el of hidden) if (el.isConnected) yield* el.shadowRoot.querySelectorAll(sel);
   };
   const box = el => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height, x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
   const EPISODE = '[data-testid="episodes-playbutton"]'; // Prime hides these until a mouse is over the picture
