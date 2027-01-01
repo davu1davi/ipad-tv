@@ -47,7 +47,7 @@ function packet(type, head, body = new Uint8Array(0)) {
 class Broker {
   constructor(url, topics, onmsg, onup) {
     Object.assign(this, { url, topics, onmsg, onup, wait: 1000, up: false });
-    this.timer = setInterval(() => this.tick(), 20000);
+    this.timer = setInterval(() => this.tick(), 1500);
     this.open();
   }
   open() {
@@ -57,7 +57,7 @@ class Broker {
     let ws;
     try { ws = this.ws = new WebSocket(this.url, 'mqtt'); } catch { return this.retry(); }
     ws.binaryType = 'arraybuffer';
-    this.heard = Date.now();
+    this.heard = this.began = Date.now(); this.asked = 0;
     ws.onopen = () => ws.send(packet(0x10, [...str('MQTT'), 4, 2, 0, 60, ...str('ctv' + rid(14))]));
     ws.onmessage = e => { if (ws === this.ws) this.read(new Uint8Array(e.data)); };
     ws.onclose = () => { if (ws === this.ws) this.retry(); };
@@ -67,20 +67,24 @@ class Broker {
     if (this.dead) return;
     clearTimeout(this.again);
     this.again = setTimeout(() => this.open(), this.wait);
-    this.wait = Math.min(this.wait * 1.8, 20000);
+    this.wait = Math.min(this.wait * 1.5, 4000) + Math.random() * 300; // on the road the signal comes back any second
   }
+  // A connection that dies on the road often says nothing. So ask now and then, and start over when no answer comes.
   tick() {
+    const t = Date.now();
+    if (this.ws?.readyState === 0) { if (t - this.began > 6000) this.kick(); return; }
     if (this.ws?.readyState !== 1) return;
-    if (Date.now() - this.heard > 50000) return this.kick();
-    this.ws.send(packet(0xc0, []));
+    if (this.asked && t - this.asked > 5000) return this.kick();
+    if (t - this.heard > 10000) this.probe();
   }
+  probe() { if (this.ws?.readyState === 1 && !this.asked) { this.asked = Date.now(); this.ws.send(packet(0xc0, [])); } }
   kick() { // drop whatever we have and reconnect now (after the phone was asleep)
     const old = this.ws; this.ws = null; this.up = false; this.wait = 1000;
     try { old?.close(); } catch {}
     this.open();
   }
   read(chunk) {
-    this.heard = Date.now();
+    this.heard = Date.now(); this.asked = 0;
     let b = chunk;
     if (this.buf.length) { b = new Uint8Array(this.buf.length + chunk.length); b.set(this.buf); b.set(chunk, this.buf.length); }
     let at = 0;
@@ -108,12 +112,12 @@ class Broker {
 
 // ---- Shared base ----
 class Link {
-  constructor(code, id) { this.code = code; this.id = id; this.seen = new Set(); this.outQ = this.inQ = Promise.resolve(); this.fastSeq = 0; }
+  constructor(code, id) { this.code = code; this.id = id; this.seen = new Set(); this.outQ = this.inQ = Promise.resolve(); this.fastSeq = 0; this.held = []; }
   async start(topics) {
     const { key, topic } = await keysFor(this.code);
     if (this.dead) return;
     this.key = key; this.topic = topic;
-    this.brokers = (this.on?.brokers || BROKERS).map(u => new Broker(u, topics.map(t => `${topic}/${t}`), (d, b) => this.fromRelay(d, b), () => this.onRelayUp()));
+    this.brokers = (this.on?.brokers || BROKERS).map(u => new Broker(u, topics.map(t => `${topic}/${t}`), (d, b) => this.fromRelay(d, b), b => { for (const x of this.held.splice(0)) if (Date.now() - x.at < 5000) b.publish(x.to, x.out); this.onRelayUp(); }));
     this.wake = () => {
       if (document.visibilityState !== 'visible') return;
       for (const b of this.brokers) if (!b.up || Date.now() - b.heard > 25000) b.kick();
@@ -130,10 +134,12 @@ class Link {
       const body = enc.encode(JSON.stringify({ i: rid(10), f: this.id, m: msg }));
       const box = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, this.key, body));
       const out = new Uint8Array(12 + box.length); out.set(iv); out.set(box, 12);
+      if (!this.online()) { if (!one) this.held = [...this.held, { to: `${this.topic}/${to}`, out, at: Date.now() }].slice(-20); return; } // a press in a short gap goes out the moment we are back
       const use = one && this.good?.up ? [this.good] : this.brokers;
       for (const b of use) b.publish(`${this.topic}/${to}`, out);
     }).catch(() => {});
   }
+  online() { return !!this.brokers?.some(b => b.up); }
   fromRelay(data, broker) {
     this.inQ = this.inQ.then(async () => {
       const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.slice(0, 12) }, this.key, data.slice(12));
@@ -177,9 +183,13 @@ class TvLink extends Link {
       if (m.s !== p.sess || now() - (p.asked || 0) > 4000) { p.sess = m.s; p.asked = now(); this.offer(p); }
       if (isNew) this.on.join?.(p);
       this.on.hello?.(p, m);
+      const was = this.early?.[from]; if (was) { delete this.early[from]; for (const x of was) if (now() - x.at < 5000) this.receive(from, x.m, false); }
       return;
     }
-    if (!p) { this.relay('p/' + from, { t: '$up' }); return; }
+    if (!p) { // pressed before we had met, for example while this page was still opening: keep it until the hello
+      if (m.t[0] !== '$' && !m.q) { const e = this.early ||= {}; e[from] = [...(e[from] || []), { m, at: now() }].slice(-3); }
+      this.relay('p/' + from, { t: '$up' }); return;
+    }
     p.last = Date.now();
     if (m.t === '$ping') { p.direct = direct; this.send(from, { t: '$pong', n: m.n, w: Date.now() }); return; }
     if (m.t === '$bye') return this.drop(from);
