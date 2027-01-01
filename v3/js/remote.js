@@ -150,6 +150,16 @@ for (const b of document.querySelectorAll('#dpad button')) { // hold to keep mov
   b.onpointerdown = e => { e.preventDefault(); fire(true); }; b.onpointerup = b.onpointercancel = b.onpointerleave = stop;
   b.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); send({ t: 'key', k }); } };
 }
+// Inside a website: a touchpad, which works on any page. Arrows stay one tap away.
+let padPick = {}; // what they chose, for each app
+const padOn = () => state?.layer === 'ext' && state.pad && (padPick[state.ext] ?? state.pad === 2);
+function drawPad() { const on = !!padOn(), b = $('#padb'); b.hidden = !(state?.layer === 'ext' && state.pad); b.textContent = on ? 'Arrows' : 'Touchpad'; $('#tpad').hidden = !on; $('#dpad').hidden = on; }
+$('#padb').onclick = () => { buzz(); padPick[state.ext] = !padOn(); drawPad(); };
+{ const p = $('#tpad'), f = new Map(); let sum = { x: 0, y: 0, s: 0 }, far = 0, began = 0, most = 0; const out = throttle(() => { const m = sum; sum = { x: 0, y: 0, s: 0 }; if (m.x || m.y || m.s) send({ t: 'mouse', x: Math.round(m.x * 10) / 10 || undefined, y: Math.round(m.y * 10) / 10 || undefined, s: Math.round(m.s * 10) / 10 || undefined }); });
+  p.onpointerdown = e => { e.preventDefault(); try { p.setPointerCapture(e.pointerId); } catch {} if (!f.size) { far = 0; most = 0; began = performance.now(); } f.set(e.pointerId, [e.clientX, e.clientY]); most = Math.max(most, f.size); p.classList.add('down'); };
+  p.onpointermove = e => { const a = f.get(e.pointerId); if (!a) return; const dx = e.clientX - a[0], dy = e.clientY - a[1]; f.set(e.pointerId, [e.clientX, e.clientY]); far += Math.hypot(dx, dy); if (far < 6) return; if (f.size > 1) sum.s += dy / f.size; else if (most === 1) { sum.x += dx; sum.y += dy; } out(); };
+  p.onpointerup = p.onpointercancel = e => { if (!f.delete(e.pointerId) || f.size) return; p.classList.remove('down'); if (e.type === 'pointerup' && most === 1 && far < 10 && performance.now() - began < 500) { buzz(); send({ t: 'mouse', tap: 1 }); } };
+}
 $('#fullb').append(icon('full', 22)); $('#fullb').onclick = () => { buzz(); send({ t: 'cmd', c: 'window' }); };
 const key = (i, label, fn, cls = '') => h('button' + cls, { 'aria-label': label, onclick: fn }, i.length < 5 && /^[-+]/.test(i) ? i : icon(i, 27));
 const playKey = key('play', 'Play or pause', () => cmd('toggle'), '.hot');
@@ -169,6 +179,7 @@ $('#reacts').append(...['😂', '❤️', '🔥', '😱', '👏', '🍿'].map(e 
 // ---------- now playing ----------
 const posNow = () => (state?.now?.dur ? Math.min(state.now.dur, state.now.pos + (state.now.playing ? (Date.now() - stateAt) / 1000 : 0)) : 0);
 function drawNow() {
+  drawPad();
   const n = state?.now, bar = $('#nowbar');
   playKey.replaceChildren(icon(n?.playing ? 'pause' : 'play', 27)); $('#fullb').hidden = !state?.canFull;
   if (state && Date.now() - volHeld > 900) paintVol(state.vol ?? 100);

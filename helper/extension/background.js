@@ -9,7 +9,8 @@ async function size(tab, flip) {
 // Chrome keeps a page silent until someone has pressed something on it. This tells Chrome that someone did, on their phone.
 // On a website someone added it can also make one real press (at), for players that answer to nothing else.
 // Those are the only things the debugger permission is used for: it reads nothing and lets go at once.
-async function touch(tab, at) {
+let turn = Promise.resolve(); const touch = (tab, at) => (turn = turn.catch(() => {}).then(() => touchNow(tab, at))); // one after the other
+async function touchNow(tab, at) {
   const t = { tabId: tab.id }; await chrome.debugger.attach(t, '1.3');
   const mouse = (type, more) => chrome.debugger.sendCommand(t, 'Input.dispatchMouseEvent', { type, x: at[0], y: at[1], ...more });
   try { if (at) { await mouse('mouseMoved'); await mouse('mousePressed', { button: 'left', clickCount: 1 }); await mouse('mouseReleased', { button: 'left', clickCount: 1 }); } else await chrome.debugger.sendCommand(t, 'Runtime.evaluate', { expression: '0', userGesture: true }); } finally { await chrome.debugger.detach(t).catch(() => {}); }
@@ -18,9 +19,18 @@ async function touch(tab, at) {
 const OURS = [["davu1davi.github.io","/ipad-tv/"],["netflix.com","/"],["youtube.com","/"],["spotify.com","/"],["disneyplus.com","/"],["hulu.com","/"],["primevideo.com","/"],["hbomax.com","/"],["max.com","/"],["peacocktv.com","/"],["paramountplus.com","/"],["tubitv.com","/"],["espn.com","/"],["crunchyroll.com","/"],["twitch.tv","/"],["tiktok.com","/"],["tv.apple.com","/"],["www.amazon.com","/gp/video/"]]; // these have the add-on already
 const ours = url => { const u = new URL(url); return OURS.some(([h, path]) => (u.hostname === h || u.hostname.endsWith('.' + h)) && u.pathname.startsWith(path)); };
 const siteTab = async () => (await chrome.storage.session.get('site')).site;
-chrome.webNavigation.onDOMContentLoaded.addListener(async d => {
-  if (!/^https:/.test(d.url) || ours(d.url) || d.tabId !== await siteTab()) return;
+async function enter(d) {
+  if (!/^(https?|about|blob):/.test(d.url) || d.url.startsWith('http') && ours(d.url) || d.tabId !== await siteTab()) return;
   chrome.scripting.executeScript({ target: { tabId: d.tabId, frameIds: [d.frameId] }, files: ['content.js'], injectImmediately: true }).catch(() => {});
+}
+chrome.webNavigation.onDOMContentLoaded.addListener(enter);
+chrome.webNavigation.onCommitted.addListener(d => { if (!d.frameId) setTimeout(enter, 2500, d); }); // a slow page: don't wait for all of it
+// A press on a phone opened another tab: the phone can't follow there. The same site goes on in our tab, anything else (mostly adverts) is closed.
+let pressedAt = 0; const site2 = u => { try { return new URL(u).hostname.split('.').slice(-2).join('.'); } catch { return ''; } };
+chrome.tabs.onCreated.addListener(async t => {
+  const id = await siteTab(); if (!id || t.openerTabId !== id || Date.now() - pressedAt > 4000) return;
+  const us = await chrome.tabs.get(id); let url = t.pendingUrl || t.url; for (let i = 0; i < 10 && !/^https?:/.test(url || ''); i++) { await new Promise(r => setTimeout(r, 100)); const n = await chrome.tabs.get(t.id).catch(() => null); if (!n) return; url = n.pendingUrl || n.url; }
+  if (/^https?:/.test(url || '') && site2(url) === site2(us.url)) await chrome.tabs.update(id, { url }); await chrome.tabs.remove(t.id).catch(() => {}); chrome.tabs.update(id, { active: true });
 });
 chrome.tabs.onRemoved.addListener(async id => { if (id === await siteTab()) chrome.storage.session.remove('site'); });
 async function between(m, from) { // a page and the frames in it, talking through us
@@ -32,6 +42,8 @@ async function between(m, from) { // a page and the frames in it, talking throug
   if (m.up && from.frameId) return chrome.tabs.sendMessage(id, { up: m.up, f: from.frameId }, { frameId: 0 });
   if (from.frameId) return false;
   if (m.down) return chrome.tabs.sendMessage(id, { down: m.down }, { frameId: m.f });
+  if (m.press) { pressedAt = Date.now(); return true; }
+  if (m.pic) { const t = await chrome.tabs.get(id); return t.active ? chrome.tabs.captureVisibleTab(t.windowId, { format: 'jpeg', quality: 72 }) : false; } // only ever this tab, and only while it is the one in front
   if (m.click) return touch(from.tab, m.click.map(Number));
 }
 chrome.runtime.onMessage.addListener((m, from, reply) => {

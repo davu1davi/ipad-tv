@@ -2,7 +2,7 @@
 const root = document.documentElement;
 const COUCH = /^(https:\/\/raw\.githack\.com\/davu1davi\/ipad-tv\/|https:\/\/davu1davi\.github\.io\/ipad-tv\/|http:\/\/localhost:\d+\/)/;
 const HOSTS = ['netflix.com', 'youtube.com', 'spotify.com', 'disneyplus.com', 'hulu.com', 'primevideo.com', 'amazon.com', 'hbomax.com', 'max.com', 'peacocktv.com', 'paramountplus.com', 'apple.com', 'tubitv.com', 'espn.com', 'crunchyroll.com', 'twitch.tv', 'tiktok.com'];
-const okHost = u => { try { const x = new URL(u); return (x.protocol === 'https:' && (typeof EXTENSION !== 'undefined' || HOSTS.some(d => x.hostname === d || x.hostname.endsWith('.' + d)))) || (x.hostname === 'localhost' && location.hostname === 'localhost'); } catch { return false; } };
+const okHost = u => { try { const x = new URL(u); return (typeof EXTENSION !== 'undefined' && /^https?:$/.test(x.protocol) || x.protocol === 'https:' && (HOSTS.some(d => x.hostname === d || x.hostname.endsWith('.' + d)))) || (x.hostname === 'localhost' && location.hostname === 'localhost'); } catch { return false; } };
 // Two ways in: the Userscripts extension (GM), or a Safari bookmark that loads live.js (window.__couch).
 const MARK = typeof BOOKMARK !== 'undefined' && window.__couch;
 const load = async () => { if (MARK) return { url: location.href, saver: true, sid: 'mark', at: Date.now(), ...NAMES.find(n => n.re.test(location.hostname)), ...MARK }; try { return JSON.parse(await GM.getValue('session', 'null')); } catch { return null; } };
@@ -87,15 +87,16 @@ const guarded = new WeakSet(); if (EXT) document.addEventListener('encrypted', e
 // Sends the picture of one video to the second screens, live. The sound stays here.
 class Caster {
   constructor(tell) { this.tell = tell; this.to = new Map(); }
-  start(id, v) {
-    this.stop(id); let track;
-    try { if (v.mediaKeys || guarded.has(v)) return this.tell({ id, no: 'locked' }); if (this.v !== v || this.src !== v.currentSrc || this.track?.readyState !== 'live') { this.track = v.captureStream().getVideoTracks()[0]; this.v = v; this.src = v.currentSrc; } track = this.track; }
+  start(id, v, page) {
+    this.stop(id); let track = page;
+    if (!page) try { if (v.mediaKeys || guarded.has(v)) return this.tell({ id, no: 'locked' }); if (this.v !== v || this.src !== v.currentSrc || this.track?.readyState !== 'live') { this.track = v.captureStream().getVideoTracks()[0]; this.v = v; this.src = v.currentSrc; } track = this.track; }
     catch (e) { return this.tell({ id, no: e.name === 'SecurityError' ? 'refused' : 'locked' }); }
     if (!track) return this.tell({ id, no: 'wait' });
-    const n = rid(6), pc = new RTCPeerConnection({ iceServers: ICE }), x = { n, pc, ice: [], v }; this.to.set(id, x); track.contentHint = 'motion';
+    const wide = page ? 1 : Math.max(1, (v.videoWidth || 1280) / 1280);
+    const n = rid(6), pc = new RTCPeerConnection({ iceServers: ICE }), x = { n, pc, ice: [], v }; this.to.set(id, x); track.contentHint = page ? 'detail' : 'motion';
     const s = pc.addTrack(track, new MediaStream([track])); pc.onicecandidate = e => e.candidate && this.tell({ id, n, c: e.candidate.toJSON() });
-    pc.onconnectionstatechange = () => { if (/failed|closed/.test(pc.connectionState) && this.to.get(id) === x) { this.stop(id); this.tell({ id, lost: 1 }); } };
-    try { const q = s.getParameters(); q.degradationPreference = 'maintain-framerate'; Object.assign(q.encodings[0] ||= {}, { maxBitrate: 4e6, scaleResolutionDownBy: Math.max(1, (v.videoWidth || 1280) / 1280) }); s.setParameters(q).catch(() => {}); } catch {}
+    pc.onconnectionstatechange = () => { if (pc.connectionState === 'connected' && this.to.get(id) === x) this.tell({ id, up: 1 }); if (/failed|closed/.test(pc.connectionState) && this.to.get(id) === x) { this.stop(id); this.tell({ id, lost: 1 }); } };
+    try { const q = s.getParameters(); q.degradationPreference = 'maintain-framerate'; Object.assign(q.encodings[0] ||= {}, { maxBitrate: 4e6, scaleResolutionDownBy: wide }); s.setParameters(q).catch(() => {}); } catch {}
     pc.createOffer().then(d => pc.setLocalDescription(d)).then(() => this.tell({ id, n, d: { type: 'offer', sdp: pc.localDescription.sdp } })).catch(() => this.stop(id));
   }
   got(id, m) { const x = this.to.get(id); if (!x || m.n !== x.n) return; if (m.d) x.pc.setRemoteDescription(m.d).then(() => { x.ok = true; x.ice.splice(0).forEach(c => x.pc.addIceCandidate(c).catch(() => {})); }).catch(() => {}); else if (m.c) x.ok ? x.pc.addIceCandidate(m.c).catch(() => {}) : x.ice.push(m.c); }
@@ -108,7 +109,7 @@ async function onInner() {
   const up = m => chrome.runtime.sendMessage({ up: m }).catch(() => {}), area = v => v.clientWidth * v.clientHeight + (v.paused ? 0 : 1e4);
   const vid = () => [...document.querySelectorAll('video')].filter(v => v.clientWidth > 120).sort((a, b) => area(b) - area(a))[0];
   const cast = new Caster(m => up({ cast: m }));
-  const report = () => { const v = vid(); up({ iw: innerWidth, ih: innerHeight, v: v && { paused: v.paused, t: v.currentTime, d: v.duration === Infinity ? -1 : v.duration || 0, muted: v.muted, vol: v.volume, w: v.clientWidth, h: v.clientHeight, rs: v.readyState, src: v.currentSrc.slice(-60) } }); };
+  const report = () => { const v = vid(); up({ iw: innerWidth, ih: innerHeight, v: v && { paused: v.paused, t: v.currentTime, d: v.duration === Infinity ? -1 : v.duration || 0, muted: v.muted, vol: v.volume, w: v.clientWidth, h: v.clientHeight, rs: v.readyState, lock: !!v.mediaKeys || guarded.has(v), src: v.currentSrc.slice(-60) } }); };
   for (const e of ['play', 'playing', 'pause', 'seeked', 'loadedmetadata', 'volumechange']) document.addEventListener(e, report, true);
   chrome.runtime.onMessage.addListener(({ down: m }) => {
     if (!m) return; const v = vid();
@@ -162,9 +163,10 @@ async function onSite() {
   const hostEl = document.createElement('div'); hostEl.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none';
   const ui = hostEl.attachShadow({ mode: 'open' });
   const css = document.createElement('style');
-  css.textContent = '#r{position:fixed;left:0;top:0;border-radius:10px;box-shadow:0 0 0 3px #fff,0 0 0 6px rgba(0,0,0,.55),0 0 34px rgba(255,255,255,.35);opacity:0;transition:transform .14s ease-out,width .14s,height .14s,opacity .2s}#r.on{opacity:1}#m{position:fixed;left:50%;top:24px;transform:translateX(-50%);padding:11px 20px;border-radius:22px;background:#f4f4f5;color:#09090b;font:550 17px system-ui,sans-serif;opacity:0;transition:opacity .2s;white-space:nowrap}#m.on{opacity:1}.f{position:fixed;bottom:-80px;font-size:60px;animation:f 3.2s ease-out forwards}@keyframes f{70%{opacity:1}to{transform:translateY(-88vh);opacity:0}}';
+  css.textContent = '#r{position:fixed;left:0;top:0;border-radius:10px;box-shadow:0 0 0 3px #fff,0 0 0 6px rgba(0,0,0,.55),0 0 34px rgba(255,255,255,.35);opacity:0;transition:transform .14s ease-out,width .14s,height .14s,opacity .2s}#r.on{opacity:1}#p{position:fixed;left:0;top:0;width:26px;height:26px;margin:-3px 0 0 -3px;opacity:0;transition:opacity .25s;filter:drop-shadow(0 1px 3px rgba(0,0,0,.7))}#p.on{opacity:1}#m{position:fixed;left:50%;top:24px;transform:translateX(-50%);padding:11px 20px;border-radius:22px;background:#f4f4f5;color:#09090b;font:550 17px system-ui,sans-serif;opacity:0;transition:opacity .2s;white-space:nowrap}#m.on{opacity:1}.f{position:fixed;bottom:-80px;font-size:60px;animation:f 3.2s ease-out forwards}@keyframes f{70%{opacity:1}to{transform:translateY(-88vh);opacity:0}}';
   const ring = document.createElement('div'); ring.id = 'r'; const msg = document.createElement('div'); msg.id = 'm';
-  ui.append(css, ring, msg); (document.body || root).append(hostEl);
+  const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), tip = document.createElementNS(arrow.namespaceURI, 'path'); arrow.id = 'p'; arrow.setAttribute('viewBox', '0 0 24 24'); tip.setAttribute('d', 'M3 3l7 18 2.6-7.4L20 11z'); tip.setAttribute('fill', '#fff'); tip.setAttribute('stroke', '#09090b'); tip.setAttribute('stroke-width', '1.6'); tip.setAttribute('stroke-linejoin', 'round'); arrow.append(tip);
+  ui.append(css, ring, msg, arrow); const settleIn = () => { const top = document.fullscreenElement && !/^(IFRAME|VIDEO)$/.test(document.fullscreenElement.tagName) ? document.fullscreenElement : document.body || root; if (!hostEl.isConnected || EXT && hostEl.parentNode !== top) top.append(hostEl); }; settleIn(); if (EXT) setInterval(settleIn, 1000); // some sites rebuild the whole page
   let msgTimer; const say = (t, ms = 2600) => { msg.textContent = t; msg.classList.add('on'); clearTimeout(msgTimer); if (ms) msgTimer = setTimeout(() => msg.classList.remove('on'), ms); };
   const react = e => { const f = document.createElement('div'); f.className = 'f'; f.textContent = e; f.style.left = 8 + Math.random() * 80 + '%'; ui.append(f); setTimeout(() => f.remove(), 3300); };
 
@@ -201,6 +203,7 @@ async function onSite() {
     const H = innerHeight, face = el => { if (!/^(checkbox|radio)$/.test(el.type) || shown(el)) return el; const l = el.labels?.[0]; return l && box(l).w >= 14 && box(l).h >= 14 && getComputedStyle(l).visibility !== 'hidden' && !l.querySelector(PICK) ? l : el; };
     const all = [...deep(document, PICK)].map(face).filter(el => { const r = box(el); return r.t < H * 2 && r.t + r.h > -H && r.w < innerWidth * .98 && (el.tagName === 'LABEL' || shown(el)) && !doubled(el); });
     const dialog = dialogOpen();
+    if (ANY) { let n = 0; for (const el of document.querySelectorAll('div,span,img,li,svg,article,figure,i,p')) { if (++n > 6000) break; const r = el.getBoundingClientRect(); if (r.width < 24 || r.height < 18 || r.width > innerWidth * .98 || r.top > H * 1.6 || r.bottom < -H * .6) continue; if (getComputedStyle(el).cursor !== 'pointer' || el.parentElement && getComputedStyle(el.parentElement).cursor === 'pointer' || el.closest(PICK) || !shown(el)) continue; if (!el.querySelector(PICK)) all.push(el); } }
     if (ANY) all.push(...[...document.querySelectorAll('iframe,video')].filter(el => box(el).w > 200 && box(el).h > 110 && shown(el))); // a player can be a frame
     const inside = dialog && all.filter(el => dialog.contains(el));
     return inside?.length ? inside : all.filter(el => !(all.includes(el.parentElement) && box(el.parentElement).w - box(el).w < 8));
@@ -310,6 +313,12 @@ async function onSite() {
     if (/^(INPUT|TEXTAREA)$/.test(el.tagName)) { el.focus(); return push(); }
     if (ANY) { const a = el.closest('a'); if (a?.target) a.target = '_self'; filled = ''; } // stay in this tab, the only one the phone can reach
     if (ANY && /^(IFRAME|VIDEO)$/.test(el.tagName)) { const v = el.tagName === 'VIDEO' ? el : [...inner.values()].find(x => x.fresh && x.frame === el); return v ? v.paused ? start(v) : v.pause() : tapAt(el); }
+    if (ANY) chrome.runtime.sendMessage({ press: 1 }).catch(() => {});
+    if (ANY) { // did anything happen? If not, press for real: some sites take nothing less
+      let moved = false; const was = location.href, seen = new MutationObserver(list => { if (list.some(x => x.target !== hostEl && ![...x.addedNodes].includes(hostEl))) moved = true; }); setTimeout(() => seen.observe(root, { subtree: true, childList: true, attributes: true }), 60);
+      const v = video(), p = v && v.paused; addEventListener('beforeunload', () => (moved = true), { once: true });
+      setTimeout(() => { seen.disconnect(); if (!moved && !gone && location.href === was && el.isConnected && (!v || v.paused === p) && document.activeElement?.tagName !== 'INPUT' && !el.closest('a[href]')) tapAt(el); }, 900);
+    }
     const go = () => { mouse(el, 'pointerdown', PointerEvent); mouse(el, 'mousedown'); mouse(el, 'pointerup', PointerEvent); mouse(el, 'mouseup'); el.click(); setTimeout(settle, 900); setTimeout(settle, 3000); };
     awake() || calm && !starts(el) ? go() : wakeUp().then(go); // a show is about to start: make sure it may have sound
   }
@@ -429,7 +438,7 @@ async function onSite() {
 
   // ---------- the same link the TV uses ----------
   const COLORS = ['#ff5d5d', '#4da3ff', '#ffc53d', '#3dd68c', '#f076c0', '#a78bfa', '#5ad7d7', '#f4f4f5'];
-  const people = new Map((s.people || []).map(p => [p.id, p])), here = new Set(), screens = new Set(), casts = new Map(); let castNo = '';
+  const people = new Map((s.people || []).map(p => [p.id, p])), here = new Set(), screens = new Set(), casts = new Map(), SHARE = EXT && (ANY || OPEN.test(location.hostname)); let castNo = '';
   let named = ['', '']; // the show's name is only on screen now and then: remember it
   const title = () => { const box0 = calm && document.querySelector(NAMED), bits = box0 ? [...box0.querySelectorAll('h4,span')].filter(x => !x.children.length) : [], n = box0 && (bits.length ? bits : [box0]).map(x => x.textContent.trim()).filter(Boolean).join(', '); if (n) named = [location.pathname, n]; if (named[0] === location.pathname) return named[1].slice(0, 120); let t; try { t = navigator.mediaSession?.metadata?.title; } catch {} t ||= document.title.replace(/\s*[|•–-]\s*(Netflix|YouTube|Disney\+|Hulu|Prime Video|HBO Max|Max|Peacock|Paramount\+|Apple TV|Tubi|ESPN|Crunchyroll|Twitch|Spotify|TikTok).*$/i, '').trim(); return t && t !== s.name ? t.slice(0, 120) : s.name; };
   function state() {
@@ -437,14 +446,14 @@ async function onSite() {
     return { t: 'state', layer: 'ext', ext: s.name, now: { id: 'ext:' + s.name, k: 'ext', t: on ? title() : s.name, s: s.name, c: s.c, playing: !!on && !v.paused, pos: on ? n(v.currentTime) : 0, dur: on ? n(v.duration) : 0, seek: !netflix || !!on && nf({}) },
       typing: typable() ? { v: typable().value, ph: typable().placeholder || 'Type here' } : undefined, secret: pin(pw) ? 'pin' : pw && !typable() && /^(password|email|tel)$/.test(pw.type) || undefined, tap: wanted || undefined,
       watch: netflix ? { u: on && /^\/(\w\w(-\w\w)?\/)?watch\/\d+/.test(location.pathname) ? 'https://www.netflix.com/watch/' + location.pathname.match(/watch\/(\d+)/)[1] : '', playing: !!on && !v.paused && !v.seeking && v.readyState > 2, pos: on ? n(v.currentTime) : 0, at: Date.now() } : undefined, // for a second screen that plays its own copy
-      any: ANY || undefined, cast: ANY && screens.size ? castNo || 'on' : undefined, helper: true, canFull: EXT || undefined, tvName: EXT ? 'Computer' : 'iPad', saver: s.saver, city: s.city, key: s.key, muted: !!v?.muted, vol, volNote, queue: [], people: [...here].map(id => people.get(id)) };
+      any: SHARE || undefined, pad: EXT ? ANY ? 2 : 1 : undefined, cast: SHARE && screens.size ? castNo || 'on' : undefined, helper: true, canFull: EXT || undefined, tvName: EXT ? 'Computer' : 'iPad', saver: s.saver, city: s.city, key: s.key, muted: !!v?.muted, vol, volNote, queue: [], people: [...here].map(id => people.get(id)) };
   }
   let last = '', heard = null; // the last player we set the volume on
   const push = () => { const m = state(); last = JSON.stringify([m.now.t, m.now.playing, m.typing?.ph, m.secret, m.tap, m.now.dur | 0]); link.all(m); };
   const link = new TvLink(s.code, {
     brokers: location.hostname === 'localhost' ? s.brokers : undefined, relayOnly: location.hostname === 'localhost' && !!s.brokers,
     hello(p, m) {
-      if (m.screen) { screens.add(p.id); return link.send(p.id, state()); }
+      if (m.screen) { screens.add(p.id); if (m.plays) plays.add(p.id); return link.send(p.id, state()); }
       let who = people.get(p.id); if (!who) people.set(p.id, who = { id: p.id, color: COLORS.find(c => ![...people.values()].some(x => x.color === c)) || COLORS[0] });
       who.name = String(m.name || 'Phone').slice(0, 14); here.add(p.id);
       link.send(p.id, { t: 'you', color: who.color, name: who.name }); link.send(p.id, { t: 'pad', pad: null }); link.send(p.id, state());
@@ -453,25 +462,70 @@ async function onSite() {
     message(p, m) {
       if (!gone && m.t === 'cast' && screens.has(p.id)) return castTo(p.id, m);
       if (gone || screens.has(p.id)) return;
-      if (m.t === 'key') key(m.k); else if (m.t === 'cmd') command(m); else if (m.t === 'type') type(m); else if (m.t === 'react') react(String(m.e).slice(0, 8));
+      if (m.t === 'mouse') return EXT && point(m);
+      if (m.t === 'key') { arrow.classList.remove('on'); key(m.k); } else if (m.t === 'cmd') command(m); else if (m.t === 'type') type(m); else if (m.t === 'react') react(String(m.e).slice(0, 8));
       else if (m.t === 'play' && m.item) leave(m.item);
       else if (['queue', 'save', 'm3u', 'photo', 'set'].includes(m.t)) say('Press Home first, then do that');
     },
   });
   setInterval(() => { const v = video(); if (vol < 100 && v && v !== heard) { heard = v; mixer(v, vol); } if (gone || !here.size) return; const m = state(), sig = JSON.stringify([m.now.t, m.now.playing, m.typing?.ph, m.secret, m.tap, m.now.dur | 0]); if (sig !== last) push(); }, 1000);
   setInterval(() => { if (!gone && here.size) push(); }, 10000);
-  // ---------- the second screen sees the video that plays here ----------
-  const own = ANY && new Caster(m => castFrom(m, null));
-  function castTo(id, m) { const c = casts.get(id); if (!c) return; if (c.v.far) c.v.down({ cast: { ...m, t: undefined, id } }); else own.got(id, m); }
-  function castFrom(m, v) { const c = casts.get(m.id); if (!c || (c.v.far ? c.v : null) !== v) return; if (m.no || m.lost) { c.again = Date.now() + (m.no === 'wait' || m.lost ? 1500 : 15000); c.src = ''; castNo = m.no && m.no !== 'wait' ? m.no : ''; tellScreens(); } else { castNo = ''; link.send(m.id, { t: 'cast', n: m.n, d: m.d, c: m.c }); } }
-  if (ANY) setInterval(() => {
-    if (gone || !screens.size) return; const v = video(), good = v && v.tagName === 'VIDEO' && v.readyState > 1 && box(v).w > innerWidth * .2 && (!v.paused || casts.size);
-    if (!good) return; for (const id of screens) {
-      const c = casts.get(id), src = v.currentSrc; if (c && c.v === v && c.src === src || c?.again > Date.now()) continue;
-      if (c) c.v.far ? c.v.down({ cast: { id, stop: 1 } }) : own.stop(id);
-      casts.set(id, { v, src }); v.far ? v.down({ cast: { id, go: 1 } }) : own.start(id, v);
+  // ---------- a touchpad on the phone: works on any page ----------
+  let px = innerWidth / 2, py = innerHeight / 2, hover, rest;
+  async function point(m) {
+    clearTimeout(rest); rest = setTimeout(() => arrow.classList.remove('on'), 6000); arrow.classList.add('on'); ring.classList.remove('on'); at = null;
+    if (m.x || m.y) { const x = +m.x || 0, y = +m.y || 0, k = 1.5 + Math.min(2.2, Math.hypot(x, y) / 14); px = Math.max(1, Math.min(innerWidth - 2, px + x * k)); py = Math.max(1, Math.min(innerHeight - 2, py + y * k)); }
+    arrow.style.transform = `translate(${px}px,${py}px)`; const el = document.elementFromPoint(px, py);
+    const now = type => el?.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, composed: true, clientX: px, clientY: py }));
+    if (m.s) { let p = el; while (p && p !== document.body && p !== root && !(p.scrollHeight > p.clientHeight + 20 && /auto|scroll/.test(getComputedStyle(p).overflowY))) p = p.parentElement; (!p || p === document.body ? document.scrollingElement || root : p).scrollBy({ top: -m.s * 2.6, behavior: 'instant' }); return; }
+    if (m.tap) {
+      halted = false; filled = ''; const a = el?.closest?.('a[target]'); if (a && ANY) a.target = '_self'; chrome.runtime.sendMessage({ press: 1 }).catch(() => {});
+      if (await chrome.runtime.sendMessage({ click: [Math.round(px), Math.round(py)] }).catch(() => false) === false && el) { mouse(el, 'mousedown'); mouse(el, 'mouseup'); el.click?.(); }
+      for (const ms of [250, 900]) setTimeout(push, ms); return;
     }
-  }, 700);
+    if (el !== hover) { hover = el; now('mouseover'); } now('mousemove');
+  }
+  // ---------- the second screen sees the page, and the video that plays on it ----------
+  // Pages go over as pictures, two a second; a playing video goes over as live video. Copy-protected video is never sent: it is blacked out here first.
+  const PAGE = { page: true, currentSrc: 'page' }, plays = new Set(), cv = document.createElement('canvas'), pen = cv.getContext('2d', { alpha: false }); let reel = null, busy = false, still = '', stillAt = 0;
+  const own = EXT && new Caster(m => castFrom(m));
+  const secretNow = () => !!document.querySelector('input[type=password]') && [...document.querySelectorAll('input[type=password]')].some(shown) || pin(field());
+  const covered = () => { const out = []; for (const v of document.querySelectorAll('video')) if (!SHARE || v.mediaKeys || guarded.has(v)) out.push(box(v)); for (const v of inner.values()) if (v.fresh && v.m.lock && v.frame) out.push(box(v.frame)); return out.filter(r => r.w > 8 && r.h > 8); };
+  const source = () => { // what to send right now
+    const v = video(), busyOn = v && [...casts.values()].some(c => c.v === v); if (v && v.tagName === 'VIDEO' && watching(v) && !SHARE) return null;
+    if (SHARE && v && v.tagName === 'VIDEO' && v.readyState > 1 && box(v).w > innerWidth * .3 && (busyOn || !v.paused && (watching(v) || document.fullscreenElement || box(v).w > innerWidth * .5 && v.duration > 600))) return castNo === 'locked' && denied === v.currentSrc ? null : denied === v.currentSrc ? PAGE : v;
+    return PAGE;
+  };
+  let denied = '';
+  function castTo(id, m) { const c = casts.get(id); if (!c) return; if (c.v.far) c.v.down({ cast: { ...m, t: undefined, id } }); else own.got(id, m); }
+  function castFrom(m, v = null) {
+    const c = casts.get(m.id); if (!c || (c.v.far ? c.v : null) !== v) return;
+    if (m.up) c.up = true; else if (m.no || m.lost) { c.up = false; c.again = Date.now() + 1500; if (m.no && m.no !== 'wait') { castNo = m.no; denied = c.src; tellScreens(); } c.src = ''; } else link.send(m.id, { t: 'cast', n: m.n, d: m.d, c: m.c });
+  }
+  const halt = (id, c) => c?.v && (c.v.far ? c.v.down({ cast: { id, stop: 1 } }) : own.stop(id));
+  async function snap() { // a picture of this tab
+    if (busy || secretNow()) return; busy = true;
+    try {
+      const a = covered(), url = await chrome.runtime.sendMessage({ pic: 1 }); if (typeof url !== 'string') return; const img = new Image(); img.src = url; await img.decode();
+      const w = Math.min(1280, img.width) & ~1, k = w / innerWidth, hh = Math.round(innerHeight * k) & ~1; if (cv.width !== w || cv.height !== hh) { cv.width = w; cv.height = hh; }
+      pen.drawImage(img, 0, 0, w, hh); pen.fillStyle = '#000'; for (const r of [...a, ...covered()]) pen.fillRect(r.l * k - 2, r.t * k - 2, r.w * k + 4, r.h * k + 4);
+      if (Date.now() - stillAt < 1000) return; const wait = [...casts].filter(([, c]) => !c.up && (c.v === PAGE || Date.now() - c.at > 4000)); if (!wait.length) return; // no direct way across yet: send a small picture the slow way
+      const t = document.createElement('canvas'); t.width = 720; t.height = Math.round(720 * hh / w); t.getContext('2d').drawImage(cv, 0, 0, t.width, t.height); const d = t.toDataURL('image/jpeg', .45); stillAt = Date.now(); if (d === still && wait.every(([, c]) => c.shown)) return; still = d;
+      for (const [id, c] of wait) { c.shown = true; link.send(id, { t: 'shot', d }); }
+    } catch {} finally { busy = false; }
+  }
+  if (EXT) setInterval(() => {
+    if (gone) return; for (const id of casts.keys()) if (!screens.has(id)) { halt(id, casts.get(id)); casts.delete(id); } if (!screens.size) return;
+    const v = source(), src = v?.currentSrc; if (v && v !== PAGE && src !== denied) castNo = '';
+    for (const id of screens) {
+      if (plays.has(id)) continue; const c = casts.get(id); // that one plays Netflix by itself
+      if (!v) { if (c) { halt(id, c); casts.delete(id); link.send(id, { t: 'cast', off: 1 }); } continue; }
+      if (c && c.v === v && c.src === src || c?.again > Date.now() && c.v === v) continue;
+      halt(id, c); casts.set(id, { v, src, at: Date.now() });
+      if (v === PAGE) { if (!cv.width || cv.width === 300) { cv.width = 1280; cv.height = Math.round(1280 * innerHeight / innerWidth) & ~1; } reel ||= cv.captureStream(); own.start(id, v, reel.getVideoTracks()[0]); } else if (v.far) v.down({ cast: { id, go: 1 } }); else own.start(id, v);
+    }
+    if ([...casts.values()].some(c => c.v === PAGE || !c.up && Date.now() - c.at > 4000)) snap();
+  }, 550);
   if (ANY) chrome.runtime.onMessage.addListener(({ up: m, f }) => {
     if (!m || !f) return; let v = inner.get(f); if (!v) inner.set(f, v = new Inner(f));
     if (m.cast) return castFrom(m.cast, v); if (m.done) return v.done(m.done, m.err);

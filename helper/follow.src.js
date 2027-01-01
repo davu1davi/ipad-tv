@@ -10,7 +10,7 @@ function onFollow() {
   let id; try { id = sessionStorage.getItem('couch.fid'); if (!id) sessionStorage.setItem('couch.fid', id = rid(10)); } catch { id = rid(10); }
   let w = null, asked = '', askedAt = 0, hold = 0, off = [], quieted = null, gone = false, told = false, tapped = false, full = false;
   const path = u => { try { const x = new URL(u); return x.hostname.endsWith('netflix.com') && /^\/watch\/\d+$/.test(x.pathname) ? x.pathname : ''; } catch { return ''; } };
-  const link = new RemoteLink(MARK.code, id, { name: 'iPad', screen: true }, {
+  const link = new RemoteLink(MARK.code, id, { name: 'iPad', screen: true, plays: 1 }, {
     brokers: MARK.brokers,
     message(m) {
       if (gone) return;

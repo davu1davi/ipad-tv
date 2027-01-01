@@ -41,12 +41,12 @@ ${src}
 
 // And as an add-on for Chrome or Edge on a computer: starts by itself and keeps the window full screen.
 // Raise VERSION here and ADDON in v3/js/ui.js together. KEY is a public key: it keeps the add-on's identity, so a newer copy replaces the older one.
-const VERSION = '1.9.0', KEY = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyrnUNlbJysw2zil7nq2tc5IL+MB9kNNvhdYUHHCT1OtDxO2XVznW9Rgmxrxf2rI0oqjj/TVP3JFbJMxmXgtTgPW4sMXLCJFBAoiZQp170Za9P9WZRH09V8igIg4AEOx4N0AwWv/hcHRt1fQEQ8jmPhLbL7khNzQL+2FuKbvs7hAr4sFBAc2FjM+hNorX4EXZ2PdjQsVRTLXbjTbKsvV62K4+JPKb08jyFu8az0kSNr5sAMd22kG5ouhzo0pSKzcqS2eIif4zwZBtT4zfgqEU4ED3YN8Ign05bFK4nThKZYHj6aAPUi7XaOQuO/kE1dY+8wzga8b7oDlhzxq3rJ+rNwIDAQAB';
+const VERSION = '1.10.0', KEY = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyrnUNlbJysw2zil7nq2tc5IL+MB9kNNvhdYUHHCT1OtDxO2XVznW9Rgmxrxf2rI0oqjj/TVP3JFbJMxmXgtTgPW4sMXLCJFBAoiZQp170Za9P9WZRH09V8igIg4AEOx4N0AwWv/hcHRt1fQEQ8jmPhLbL7khNzQL+2FuKbvs7hAr4sFBAc2FjM+hNorX4EXZ2PdjQsVRTLXbjTbKsvV62K4+JPKb08jyFu8az0kSNr5sAMd22kG5ouhzo0pSKzcqS2eIif4zwZBtT4zfgqEU4ED3YN8Ign05bFK4nThKZYHj6aAPUi7XaOQuO/kE1dY+8wzga8b7oDlhzxq3rJ+rNwIDAQAB';
 const ext = at('extension/'); mkdirSync(ext, { recursive: true });
 const pages = match.filter(m => !m.includes('githack')), site = 'https://davu1davi.github.io/ipad-tv/';
 writeFileSync(new URL('manifest.json', ext), JSON.stringify({
   manifest_version: 3, name: 'Couch', version: VERSION, key: KEY, description: 'Lets your phone control Netflix, other streaming sites and the websites you add, when opened from Couch.',
-  icons: { 512: 'icon.png' }, permissions: ['storage', 'debugger', 'scripting', 'webNavigation'], host_permissions: ['https://*/*'], background: { service_worker: 'background.js' },
+  icons: { 512: 'icon.png' }, permissions: ['storage', 'debugger', 'scripting', 'webNavigation'], host_permissions: ['<all_urls>'], background: { service_worker: 'background.js' },
   content_scripts: [{ matches: pages, js: ['content.js'], run_at: 'document_end', all_frames: true }, { matches: ['https://*.netflix.com/*'], js: ['netflix.js'], run_at: 'document_end', world: 'MAIN' }],
 }, null, 2) + '\n');
 writeFileSync(new URL('background.js', ext), `// Full screen that survives going from Couch to Netflix and back. A web page alone cannot do that.
@@ -60,7 +60,8 @@ async function size(tab, flip) {
 // Chrome keeps a page silent until someone has pressed something on it. This tells Chrome that someone did, on their phone.
 // On a website someone added it can also make one real press (at), for players that answer to nothing else.
 // Those are the only things the debugger permission is used for: it reads nothing and lets go at once.
-async function touch(tab, at) {
+let turn = Promise.resolve(); const touch = (tab, at) => (turn = turn.catch(() => {}).then(() => touchNow(tab, at))); // one after the other
+async function touchNow(tab, at) {
   const t = { tabId: tab.id }; await chrome.debugger.attach(t, '1.3');
   const mouse = (type, more) => chrome.debugger.sendCommand(t, 'Input.dispatchMouseEvent', { type, x: at[0], y: at[1], ...more });
   try { if (at) { await mouse('mouseMoved'); await mouse('mousePressed', { button: 'left', clickCount: 1 }); await mouse('mouseReleased', { button: 'left', clickCount: 1 }); } else await chrome.debugger.sendCommand(t, 'Runtime.evaluate', { expression: '0', userGesture: true }); } finally { await chrome.debugger.detach(t).catch(() => {}); }
@@ -69,9 +70,18 @@ async function touch(tab, at) {
 const OURS = ${JSON.stringify(pages.map(p => { const i = p.indexOf('/', 8); return [p.slice(8, i).replace('*.', ''), p.slice(i, -1)]; }))}; // these have the add-on already
 const ours = url => { const u = new URL(url); return OURS.some(([h, path]) => (u.hostname === h || u.hostname.endsWith('.' + h)) && u.pathname.startsWith(path)); };
 const siteTab = async () => (await chrome.storage.session.get('site')).site;
-chrome.webNavigation.onDOMContentLoaded.addListener(async d => {
-  if (!/^https:/.test(d.url) || ours(d.url) || d.tabId !== await siteTab()) return;
+async function enter(d) {
+  if (!/^(https?|about|blob):/.test(d.url) || d.url.startsWith('http') && ours(d.url) || d.tabId !== await siteTab()) return;
   chrome.scripting.executeScript({ target: { tabId: d.tabId, frameIds: [d.frameId] }, files: ['content.js'], injectImmediately: true }).catch(() => {});
+}
+chrome.webNavigation.onDOMContentLoaded.addListener(enter);
+chrome.webNavigation.onCommitted.addListener(d => { if (!d.frameId) setTimeout(enter, 2500, d); }); // a slow page: don't wait for all of it
+// A press on a phone opened another tab: the phone can't follow there. The same site goes on in our tab, anything else (mostly adverts) is closed.
+let pressedAt = 0; const site2 = u => { try { return new URL(u).hostname.split('.').slice(-2).join('.'); } catch { return ''; } };
+chrome.tabs.onCreated.addListener(async t => {
+  const id = await siteTab(); if (!id || t.openerTabId !== id || Date.now() - pressedAt > 4000) return;
+  const us = await chrome.tabs.get(id); let url = t.pendingUrl || t.url; for (let i = 0; i < 10 && !/^https?:/.test(url || ''); i++) { await new Promise(r => setTimeout(r, 100)); const n = await chrome.tabs.get(t.id).catch(() => null); if (!n) return; url = n.pendingUrl || n.url; }
+  if (/^https?:/.test(url || '') && site2(url) === site2(us.url)) await chrome.tabs.update(id, { url }); await chrome.tabs.remove(t.id).catch(() => {}); chrome.tabs.update(id, { active: true });
 });
 chrome.tabs.onRemoved.addListener(async id => { if (id === await siteTab()) chrome.storage.session.remove('site'); });
 async function between(m, from) { // a page and the frames in it, talking through us
@@ -83,6 +93,8 @@ async function between(m, from) { // a page and the frames in it, talking throug
   if (m.up && from.frameId) return chrome.tabs.sendMessage(id, { up: m.up, f: from.frameId }, { frameId: 0 });
   if (from.frameId) return false;
   if (m.down) return chrome.tabs.sendMessage(id, { down: m.down }, { frameId: m.f });
+  if (m.press) { pressedAt = Date.now(); return true; }
+  if (m.pic) { const t = await chrome.tabs.get(id); return t.active ? chrome.tabs.captureVisibleTab(t.windowId, { format: 'jpeg', quality: 72 }) : false; } // only ever this tab, and only while it is the one in front
   if (m.click) return touch(from.tab, m.click.map(Number));
 }
 chrome.runtime.onMessage.addListener((m, from, reply) => {

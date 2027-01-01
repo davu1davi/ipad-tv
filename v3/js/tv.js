@@ -1,4 +1,4 @@
-import { $, h, icon, store, clock, dark, webURL, PLAYER_COLORS, drawQR, keepUp, catchUp, VERSION, addonNews } from './ui.js';
+import { $, h, icon, store, clock, dark, webURL, PLAYER_COLORS, drawQR, keepUp, catchUp, VERSION, ADDON, addonNews } from './ui.js';
 import { SHELVES, find, parseM3U, website, driven, withSites, ADDSITE } from './catalog.js';
 import { LOGOS } from './logos.js';
 import { TvLink, RemoteLink, rid, cleanCode, ICE } from './link.js';
@@ -184,7 +184,7 @@ function closeOver() { over = null; $('#launch').hidden = $('#pair').hidden = tr
 // Netflix and friends refuse to run inside another page. With the Couch helper installed in Safari
 // (helper/couch.user.js) the TV simply goes there, the phone keeps control, and Home comes back.
 // Without it, iPadOS wants a finger to open another app, so we offer one big button.
-const anywhere = url => canPress() && url.startsWith('https:') && newer(document.documentElement.dataset.couchVersion, '1.9.0'); // the add-on since 1.9 works on any website
+const anywhere = url => canPress() && newer(document.documentElement.dataset.couchVersion, url.startsWith('https:') ? '1.9.0' : '1.10.0'); // the add-on since 1.9 works on any website
 const newer = (a, b) => String(a || 0).localeCompare(b, 'en', { numeric: true }) >= 0;
 const helper = () => document.documentElement.dataset.couchHelper;
 const full = () => { if (document.documentElement.dataset.couchFull) return dispatchEvent(new Event('couch-full')); const d = document.documentElement; try { (d.requestFullscreen || d.webkitRequestFullscreen)?.call(d)?.catch?.(() => {}); } catch {} };
@@ -206,6 +206,10 @@ async function launch(item) {
   const ready = async () => { push(); const ok = await reach(url); if (launch.turn !== turn || over !== 'launch') return false; if (!ok) { closeOver(); toast(`No internet right now, so ${item.t} can't open`, '#ff5d5d'); push(); } return ok; };
   const mark = !helper() && store.get('mark', '') === code && !item.nomark, hand = !driven(url) && !mark && !anywhere(url), pc = device() === 'Computer'; // hand: a phone can't take over there
   el.dataset.hand = hand ? 1 : '';
+  if (!item.anyway && pc && !driven(url) && (!canPress() || addonNews())) { // a website without the right add-on: say so, instead of opening something no phone can touch
+    over = 'addon'; el.style.setProperty('--c', '#33333a'); const old = document.documentElement.dataset.couchVersion; push();
+    return el.replaceChildren(h('button.x', { 'aria-label': 'Close', onclick: () => { closeOver(); push(); } }, icon('x', 24)), h('h1', {}, old ? 'Update Couch first' : 'Add Couch to Chrome first'), h('p', {}, `${old ? `This computer has add-on ${old}. ` : ''}To control ${item.t} from a phone and see it on the iPad, it needs add-on ${ADDON}. It takes a minute, once.`), h('a.go', { href: 'setup.html' }, 'Show me how'), h('button.alt', { onclick: () => { over = ''; launch({ ...item, anyway: true }); } }, 'Open it without the phone'));
+  }
   if (helper() && !hand) {
     el.replaceChildren(h('h1', {}, item.t), h('p', {}, 'Opening. Your phone stays in control.'));
     if (!await ready()) return;
@@ -347,7 +351,8 @@ function mirrorLink() {
     message(m) {
       if (m.t === 'sync') { deck.hush(m.sound !== id); follower.set(m); follower.mirror(m); }
       else if (m.t === 'cast') castIn(m);
-      else if (m.t === 'scr') { beside = ''; if (cast) castOff(); mirrorScreen(m); }
+      else if (m.t === 'shot') stillIn(m);
+      else if (m.t === 'scr') { beside = ''; castOff(); mirrorScreen(m); }
       else if (m.t === 'state' && m.layer === 'ext') { if (size) fit(); alongside(m); } // its own buttons, at full size
       else if (m.t === 'lists') { mine.splice(0, mine.length, ...m.mine); sites.splice(0, sites.length, ...(m.sites || [])); recent = m.recent; spotItems = m.spot || []; drawRows(); }
       else if (m.t === 'roll') (m.y != null ? $('#rows') : $('#rows').children[m.r]?.lastChild)?.scrollTo({ [m.y != null ? 'top' : 'left']: m.y ?? m.x, behavior: 'instant' });
@@ -366,21 +371,23 @@ function mirrorLink() {
 let cast = null;
 function castIn(m) {
   const v = $('#cast');
+  if (m.off) return castOff();
   if (m.d) {
     cast?.pc.close(); const pc = new RTCPeerConnection({ iceServers: ICE }), c = cast = { pc, n: m.n, ice: [], ok: false };
     pc.onicecandidate = e => e.candidate && link.send({ t: 'cast', n: c.n, c: e.candidate.toJSON() });
-    pc.ontrack = e => { try { e.receiver.jitterBufferTarget = 0; } catch {} v.srcObject = new MediaStream([e.track]); v.onplaying = () => { if (cast === c) v.hidden = false; }; v.play().catch(() => {}); };
-    pc.onconnectionstatechange = () => { if (cast === c && /failed|closed/.test(pc.connectionState)) castOff(); };
+    pc.ontrack = e => { try { e.receiver.jitterBufferTarget = 0; } catch {} v.srcObject = new MediaStream([e.track]); v.onplaying = () => { if (cast === c) { v.hidden = false; $('#still').hidden = true; } }; v.play().catch(() => {}); };
+    pc.onconnectionstatechange = () => { if (cast === c && /failed|closed/.test(pc.connectionState)) { cast = null; v.hidden = !v.srcObject; } };
     pc.setRemoteDescription(m.d).then(() => { c.ok = true; c.ice.splice(0).forEach(x => pc.addIceCandidate(x).catch(() => {})); return pc.createAnswer(); }).then(d => pc.setLocalDescription(d)).then(() => link.send({ t: 'cast', n: c.n, d: { type: 'answer', sdp: pc.localDescription.sdp } })).catch(() => {});
   } else if (m.c && cast && m.n === cast.n) cast.ok ? cast.pc.addIceCandidate(m.c).catch(() => {}) : cast.ice.push(m.c);
 }
-function castOff() { cast?.pc.close(); cast = null; $('#cast').hidden = true; $('#cast').srcObject = null; }
+function stillIn(m) { if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(m.d)) return; $('#still').src = m.d; $('#still').hidden = false; if (cast?.pc.connectionState !== 'connected') $('#cast').hidden = true; }
+function castOff() { $('#offer').hidden = true; cast?.pc.close(); cast = null; $('#still').hidden = true; $('#cast').hidden = true; $('#cast').srcObject = null; }
 // Netflix can't be mirrored, but this screen can play its own copy, signed in like any other, and the Couch bookmark keeps it level with the main one.
 let beside = '';
 function alongside(m) {
-  if (!m.any) castOff(); else {
+  if (m.any) {
     const el = $('#launch'), k = 'w' + m.ext + m.cast; if (beside === k) return; beside = k; over = 'launch'; el.hidden = false; $('#mirror').hidden = true; el.style.setProperty('--c', /^#[0-9a-f]{6}$/i.test(m.now?.c) ? m.now.c : '#33333a');
-    return el.replaceChildren(h('h1', {}, String(m.ext).slice(0, 40)), h('p', {}, m.cast === 'locked' ? 'This video is copy-protected, so it only plays on the main screen.' : m.cast === 'refused' ? "This website doesn't let its video be shared, so it only plays on the main screen." : 'Start a video on the main screen. It shows here too.'));
+    return el.replaceChildren(h('h1', {}, String(m.ext).slice(0, 40)), h('p', {}, m.cast === 'locked' ? 'This video is copy-protected, so it only plays on the main screen.' : m.cast === 'refused' ? "This website doesn't let its video be shared, so it only plays on the main screen." : 'This shows here in a moment.'));
   }
   if (m.ext === 'Prime Video') { // its website doesn't play on an iPad, its app does: one tap looks up the same title there
     const t = m.now?.dur > 0 ? String(m.now.t || '').split(',')[0].trim().slice(0, 80) : '', k = 'p' + t, el = $('#launch'); if (beside === k) return; beside = k; over = 'launch'; el.hidden = false; $('#mirror').hidden = true; el.style.setProperty('--c', '#1a98ff');
@@ -391,6 +398,7 @@ function alongside(m) {
   const pad = device() !== 'Computer', el = $('#launch'); over = 'launch'; el.hidden = false; $('#mirror').hidden = true; el.style.setProperty('--c', '#d40914');
   const went = () => { try { return sessionStorage.getItem('couch.went') === u; } catch {} }, go = () => { try { sessionStorage.setItem('couch.went', u); } catch {} const w = m.watch, t = Math.max(0, Math.round(w.pos + (w.playing ? (Date.now() + (link.offset || 0) - w.at) / 1000 : 0) + 3)); location.href = `${u}?no_ul=1${t > 5 ? '&t=' + t : ''}#no_ul`; }; // no_ul is Netflix's own way to say: stay in Safari, don't open the app
   if (!pad) return el.replaceChildren(h('h1', {}, 'Netflix'), h('p', {}, "Netflix can't be mirrored to this computer. An iPad can play along."));
+  $('#offer').hidden = ready;
   if (!ready) return el.replaceChildren(h('h1', {}, 'Netflix'), h('p', {}, 'This iPad can play the same show along with the main screen. It needs setting up once.'), h('a.go', { href: 'setup.html' }, 'Set up this iPad'));
   if (!u) return el.replaceChildren(h('h1', {}, 'Netflix'), h('p', {}, 'Pick something on the main screen. It opens here too.'));
   const tip = h('p', {}, 'When it opens, tap ', h('b', {}, 'Couch'), " in Safari's Favorites.");
@@ -556,7 +564,7 @@ function key(k, who) {
 }
 const KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', ' ': 'ok', Escape: 'back', Backspace: 'back' };
 addEventListener('keydown', e => { const k = KEYS[e.key]; if (e.target.tagName === 'INPUT' && e.key !== 'Escape' || e.key === 'Enter' && e.target.closest?.('form')) return; if (!k || $('#power')) return; e.preventDefault(); wakeUp(); key(k, { id: 'tv', name: 'TV' }); });
-$('#ver').textContent = 'v' + VERSION;
+const showVer = () => { const a = document.documentElement.dataset.couchVersion; $('#ver').textContent = `v${VERSION}${a ? `, add-on ${a}${addonNews() ? ' (old)' : ''}` : ''}`; }; showVer(); addEventListener('couch-here', showVer); setTimeout(showVer, 1500);
 $('#leave').append(icon('home', 24)); $('#leave').onclick = goHome;
 $('#stage').addEventListener('click', e => { if (e.target.id !== 'leave') { wakeUp(); osd(); if (deck.tapping && deck.el) { deck.tapping = false; $('#tapnote').hidden = true; deck.play(); } } });
 
