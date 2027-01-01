@@ -1,4 +1,4 @@
-import { $, h, icon, store, clock, dark, webURL, PLAYER_COLORS, drawQR, keepUp, VERSION } from './ui.js';
+import { $, h, icon, store, clock, dark, webURL, PLAYER_COLORS, drawQR, keepUp, VERSION, addonNews } from './ui.js';
 import { SHELVES, find, parseM3U } from './catalog.js';
 import { LOGOS } from './logos.js';
 import { TvLink, RemoteLink, rid, cleanCode } from './link.js';
@@ -239,7 +239,7 @@ function state() {
   return {
     t: 'state', layer: over || layer, sleep: sleepAt, saver: settings.saver, city: settings.city, key: settings.ytKey,
     now: now && { id: now.id, k: now.k, t: d ? deck.title : now.t, s: now.s, c: now.c, playing: d ? deck.playing : true, pos: d ? deck.pos : 0, dur: d ? deck.dur : 0 },
-    sound, spot, own: deck.own && !!deck.item && !deck.local || undefined, tvName: device(), screens: [...screens.values()].map(({ id, name }) => ({ id, name })), helper: !!helper() || store.get('mark', '') === code, mark: !helper() && store.get('mark', '') === code || undefined, item: over === 'launch' ? $('#launch h1')?.textContent : undefined,
+    sound, spot, own: deck.own && !!deck.item && !deck.local || undefined, tvName: device(), screens: [...screens.values()].map(({ id, name }) => ({ id, name })), addon: addonNews() || undefined, helper: !!helper() || store.get('mark', '') === code, mark: !helper() && store.get('mark', '') === code || undefined, item: over === 'launch' ? $('#launch h1')?.textContent : undefined,
     muted: deck.muted, vol: deck.vol, volNote: deck.volNote || undefined, tap: deck.tapping || undefined,
     queue: queue.map(q => ({ id: q.id, t: q.t, c: q.c })), people: [...people.values()].filter(p => p.here).map(({ id, name, color }) => ({ id, name, color })),
   };

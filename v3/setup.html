@@ -48,7 +48,7 @@ textarea{width:100%;height:92px;margin-top:12px;border:0;border-radius:16px;back
   <p id="foot">Sign in to each app here the first time. If the phone ever stops working inside Netflix, tap the bookmark again.</p>
 </main>
 <script type="module">
-import { $, store } from './js/ui.js';
+import { $, store, addonNews } from './js/ui.js';
 import { rid } from './js/link.js';
 let code = store.get('code', ''); if (!/^[A-Z0-9]{6}$/.test(code)) store.set('code', code = rid(6));
 const home = new URL('index.html?tv', location.href).href, live = new URL('../helper/live.js', location.href).href;
@@ -65,8 +65,11 @@ if (computer) {
 $('#copy').onclick = async () => {
   const b = $('#copy'); try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; b.classList.add('done'); } catch { $('#text').hidden = false; $('#text').select(); b.textContent = 'Hold the text below, then Copy'; }
 };
-let good; const check = () => { const d = document.documentElement.dataset; if (good || !d.couchMark && !d.couchHelper) return; if (d.couchMark) store.set('mark', window.__couch.code); if (window.__couch && window.__couch.code !== code) return; good = true; if (d.couchFull) { $('#done').innerHTML = '<b>It\'s on.</b> Pick anything on your phone. Netflix opens by itself, and Home brings you back.<br><a class="go" href="index.html?tv">Open Couch</a>'; $('#pc').hidden = true; } $('#done').hidden = false; scrollTo({ top: 0, behavior: 'smooth' }); };
-addEventListener('couch-mark', check); check(); setInterval(check, 700);
+let good; const check = () => { const d = document.documentElement.dataset; if (good || !d.couchMark && !d.couchHelper) return; if (d.couchMark) store.set('mark', window.__couch.code); if (window.__couch && window.__couch.code !== code) return; good = true; if (d.couchFull && addonNews()) { // not green yet: an update is waiting, or two copies are installed
+    const two = addonNews() === 'twice'; $('h1').textContent = two ? 'One Couch too many' : 'Update Couch'; $('main > p').textContent = two ? 'Two Couch add-ons are installed and they get in each other\'s way. Open the extensions page (step 2 below) and press Remove on the older one, the one with the lower version number. Then reload this page.' : d.couchVersion ? 'There is a newer add-on. Do the same steps once more, and the new one takes the old one\'s place.' : 'There is a newer add-on. Open the extensions page (step 2 below), press Remove on the old Couch, then do the same steps once more.'; return;
+  }
+  if (d.couchFull) { $('#done').innerHTML = '<b>It\'s on.</b> Pick anything on your phone. Netflix opens by itself, and Home brings you back.<br><a class="go" href="index.html?tv">Open Couch</a>'; $('#pc').hidden = true; } $('#done').hidden = false; scrollTo({ top: 0, behavior: 'smooth' }); };
+addEventListener('couch-mark', check); addEventListener('couch-old', () => { good = false; $('#done').hidden = true; $('#pc').hidden = false; check(); }); check(); setInterval(check, 700);
 </script>
 </body>
 </html>

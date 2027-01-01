@@ -37,10 +37,12 @@ ${src}
 `);
 
 // And as an add-on for Chrome or Edge on a computer: starts by itself and keeps the window full screen.
+// Raise VERSION here and ADDON in v3/js/ui.js together. KEY is a public key: it keeps the add-on's identity, so a newer copy replaces the older one.
+const VERSION = '1.2.0', KEY = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyrnUNlbJysw2zil7nq2tc5IL+MB9kNNvhdYUHHCT1OtDxO2XVznW9Rgmxrxf2rI0oqjj/TVP3JFbJMxmXgtTgPW4sMXLCJFBAoiZQp170Za9P9WZRH09V8igIg4AEOx4N0AwWv/hcHRt1fQEQ8jmPhLbL7khNzQL+2FuKbvs7hAr4sFBAc2FjM+hNorX4EXZ2PdjQsVRTLXbjTbKsvV62K4+JPKb08jyFu8az0kSNr5sAMd22kG5ouhzo0pSKzcqS2eIif4zwZBtT4zfgqEU4ED3YN8Ign05bFK4nThKZYHj6aAPUi7XaOQuO/kE1dY+8wzga8b7oDlhzxq3rJ+rNwIDAQAB';
 const ext = at('extension/'); mkdirSync(ext, { recursive: true });
 const pages = match.filter(m => !m.includes('githack')), site = 'https://davu1davi.github.io/ipad-tv/';
 writeFileSync(new URL('manifest.json', ext), JSON.stringify({
-  manifest_version: 3, name: 'Couch', version: '1.1.0', description: 'Lets your phone control Netflix and other streaming sites opened from Couch.',
+  manifest_version: 3, name: 'Couch', version: VERSION, key: KEY, description: 'Lets your phone control Netflix and other streaming sites opened from Couch.',
   icons: { 512: 'icon.png' }, permissions: ['storage'], host_permissions: [site + '*'], background: { service_worker: 'background.js' },
   content_scripts: [{ matches: pages, js: ['content.js'], run_at: 'document_end', all_frames: true }, { matches: ['https://*.netflix.com/*'], js: ['netflix.js'], run_at: 'document_end', world: 'MAIN' }],
 }, null, 2) + '\n');

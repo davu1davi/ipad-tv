@@ -50,7 +50,13 @@ function onFrame() {
 
 // On the Couch page itself: say we are here, carry a request over to the site, hand back what the phone asked for.
 function onCouch() {
-  root.dataset.couchHelper = '1'; if (EXT) { root.dataset.couchFull = '1'; addEventListener('couch-full', full); }
+  if (!EXT) root.dataset.couchHelper = '1';
+  else {
+    // The first add-on (1.1) could end up installed twice. It writes '1' here; we write '2', so its presence shows.
+    const older = () => { if (root.dataset.couchHelper === '1') { root.dataset.couchOld = '1'; dispatchEvent(new Event('couch-old')); } };
+    older(); root.dataset.couchHelper = '2'; setTimeout(older, 1200);
+    root.dataset.couchFull = '1'; root.dataset.couchVersion = chrome.runtime.getManifest().version; addEventListener('couch-full', full);
+  }
   addEventListener('couch-go', async () => {
     let d; try { d = JSON.parse(root.dataset.couchGo); } catch { return; }
     if (!okHost(d.url) || !COUCH.test(d.home)) return;
@@ -164,7 +170,8 @@ async function onSite() {
   function move(dir) {
     if (turning) return;
     const list = choices(); if (!list.length) return scrollBy({ top: dir === 'down' ? innerHeight * .7 : dir === 'up' ? -innerHeight * .7 : 0, behavior: 'smooth' });
-    if (!at?.isConnected || !shown(at)) { // start with the first thing in the middle of the screen
+    if (!at?.isConnected || !shown(at)) { // where we were before, or the first thing in the middle of the screen
+      const was = again(); if (was) return choose(was);
       const main = list.filter(el => { const r = box(el); return r.t >= 0 && r.t + r.h <= innerHeight; });
       return choose((main.length ? main : list).sort((a, b) => { const p = box(a), q = box(b); return Math.hypot(p.x - innerWidth * .2, p.y - innerHeight * .45) - Math.hypot(q.x - innerWidth * .2, q.y - innerHeight * .45); })[0]);
     }
@@ -181,25 +188,32 @@ async function onSite() {
     if (calm && flat && !browse && (!best || box(best).l < -4 || box(best).l + box(best).w > innerWidth + 4) && turn(dir, best)) return;
     if (best) choose(best); else if (!flat) scrollBy({ top: sign * innerHeight * .7, behavior: 'smooth' });
   }
+  // Where we have been, so that coming back from a show lands on that show again.
+  let trail = []; try { trail = JSON.parse(sessionStorage.getItem('couch.trail')) || []; } catch {}
+  const nameOf = el => el.getAttribute('href')?.split('?')[0] || label(el);
+  const again = () => { if (!trail.length) return; const list = choices(); for (let i = trail.length - 1; i >= 0; i--) { const same = list.filter(e => nameOf(e) === trail[i].n), far = e => Math.abs(box(e).y + scrollY - trail[i].y); if (same.length) return same.sort((a, b) => far(a) - far(b))[0]; } }; // the same show can sit in several rows
   function press(el) {
+    if (trail.at(-1)?.n !== nameOf(el)) trail = [...trail, { n: nameOf(el), y: box(el).y + scrollY }].slice(-8); halted = false; try { sessionStorage.setItem('couch.trail', JSON.stringify(trail)); } catch {}
     if (/^(INPUT|TEXTAREA)$/.test(el.tagName)) { el.focus(); return push(); }
     mouse(el, 'pointerdown', PointerEvent); mouse(el, 'mousedown'); mouse(el, 'pointerup', PointerEvent); mouse(el, 'mouseup'); el.click();
     setTimeout(settle, 900); setTimeout(settle, 3000);
   }
   // A title's own page or pop-up just opened: put the choice on Play, so OK twice starts it.
-  let place0 = '', seen = null;
+  let place0 = '', seen = null, lookBack = 0;
   setInterval(() => {
     if (gone || !calm || !here.size) return;
-    const now = location.pathname + location.search, d = dialogOpen() || null; if (now === place0 && d === seen) return;
+    const now = location.pathname + location.search, d = dialogOpen() || null;
+    if (now !== place0 || d !== seen) lookBack = Date.now() + 5000;
+    if (now === place0 && d === seen) { if (Date.now() < lookBack && !at?.isConnected && !watching(video())) { const was = again(); if (was) { lookBack = 0; choose(was); } } return; }
     if (watching(video())) { place0 = now; seen = d; return; }
     const p = (d || /\/(detail|title)\//.test(now)) && [...(d || document).querySelectorAll(PLAY)].find(shown);
     if (p) { place0 = now; seen = d; choose(p.closest('a,button') || p.querySelector('a,button') || p); } else if (!d) { seen = d; if (!/\/(detail|title)\//.test(now)) place0 = now; }
   }, 500);
   // Safari lets a page make sound only after one touch. If a video was refused, say so once, plainly.
-  let touched = false, wanted = false;
+  let touched = false, wanted = false, halted = false; // halted: someone paused on purpose, so leave it be
   addEventListener('pointerup', e => { if (!e.isTrusted) return; touched = true; // the phone's presses come through here too, and don't count
     msg.classList.remove('on'); const v = video(); if (watching(v)) { if (v.paused && wanted) v.play().catch(() => {}); if (!EXT) try { (root.requestFullscreen || root.webkitRequestFullscreen)?.call(root)?.catch?.(() => {}); } catch {} } wanted = false; push(); }, true);
-  function settle() { const v = video(); if (watching(v) && v.paused && !touched) start(v); push(); }
+  function settle() { const v = video(); if (watching(v) && v.paused && !touched && !halted) start(v); push(); }
   function start(v) { v.play().then(() => { wanted = false; push(); }, e => { if (e.name === 'NotAllowedError') { wanted = true; say(EXT ? 'Click once to start. The phone does the rest.' : 'Tap the iPad once to start. The phone does the rest.', 9000); push(); } }); }
 
   for (const ms of [1500, 4000]) setTimeout(() => {
@@ -218,7 +232,7 @@ async function onSite() {
     if (n && Math.abs(by) === 10) n.click(); else if (isFinite(v.duration)) v.currentTime = Math.max(0, Math.min(v.duration - 1, v.currentTime + by));
   }
   const wiggle = () => { const v = video(); if (v) for (const el of [v, v.parentElement]) if (el) { mouse(el, 'pointermove', PointerEvent); mouse(el, 'mousemove'); } };
-  const toggle = () => { const v = video(); if (!v) return; v.paused ? start(v) : v.pause(); setTimeout(push, 200); };
+  const toggle = () => { const v = video(); if (!v) return; halted = !v.paused; v.paused ? start(v) : v.pause(); setTimeout(push, 200); };
   const SKIP = /^(skip (intro|recap|credits|ad|ads)|skip|next episode|continue watching|keep watching|play next.*)$/i;
 
   async function leave(pending) { if (gone) return; gone = true; clearInterval(timer); link.all({ t: '$move' }); try { sessionStorage.removeItem('couch.sid'); } catch {} await save({ pending, at: Date.now() }); const home = COUCH.test(s.home) ? s.home : 'https://davu1davi.github.io/ipad-tv/v3/index.html?tv'; setTimeout(() => { location.href = home + (MARK ? '#from=' + encodeURIComponent(JSON.stringify(pending || 0)) : ''); }, 80); }
@@ -277,7 +291,7 @@ async function onSite() {
     const v = video(), on = v && (watching(v) || v.tagName === 'AUDIO' || !v.paused) && !(v.muted && !watching(v)), n = x => (isFinite(x) ? x || 0 : 0), pw = field();
     return { t: 'state', layer: 'ext', ext: s.name, now: { id: 'ext:' + s.name, k: 'ext', t: on ? title() : s.name, s: s.name, c: s.c, playing: !!on && !v.paused, pos: on ? n(v.currentTime) : 0, dur: on ? n(v.duration) : 0, seek: !netflix || !!on && nf({}) },
       typing: typable() ? { v: typable().value, ph: typable().placeholder || 'Type here' } : undefined, secret: pw && !typable() && /^(password|email|tel)$/.test(pw.type) || undefined, tap: wanted || undefined,
-      helper: true, saver: s.saver, city: s.city, key: s.key, muted: !!v?.muted, vol, volNote, queue: [], people: [...here].map(id => people.get(id)) };
+      helper: true, tvName: EXT ? 'Computer' : 'iPad', saver: s.saver, city: s.city, key: s.key, muted: !!v?.muted, vol, volNote, queue: [], people: [...here].map(id => people.get(id)) };
   }
   let last = '', heard = null; // the last player we set the volume on
   const push = () => { const m = state(); last = JSON.stringify([m.now.t, m.now.playing, m.typing?.ph, m.secret, m.tap, m.now.dur | 0]); link.all(m); };
