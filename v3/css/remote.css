@@ -125,3 +125,5 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;heigh
   #note{bottom:auto;top:max(8px,var(--t))}
 }
 @media (orientation:landscape) and (max-height:330px){#tab-remote #reacts,#tab-remote:has(~#nowbar:not([hidden])) #reacts{display:none}}
+#gamepad .cols{flex:1;display:grid;grid-template-columns:repeat(7,1fr);gap:7px;min-height:0;max-height:420px}#gamepad .cols button{border-radius:16px;background:var(--me);color:#09090b;font-size:22px;font-weight:700}#gamepad .cols button:disabled{opacity:.22}#gamepad .cols button:active{filter:brightness(1.2)}
+#eartip{flex:none;margin:4px 14px 10px;padding:12px 16px;border-radius:18px;background:var(--ink);color:#09090b;font-size:15px;line-height:1.35}#eartip b{display:block;font-size:18px}#speaker.tapme{width:calc(100% - 28px);max-width:420px;height:auto;aspect-ratio:16/9;box-shadow:0 0 0 3px var(--ink)}

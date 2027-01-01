@@ -125,10 +125,10 @@ export class Deck {
       clearTimeout(this.quiet);
       const check = () => {
         if (this.turn !== turn || this.started) return;
-        if (this.yt.getPlayerState() === 3) this.quiet = setTimeout(check, 1500); // only slow, not blocked
+        if (this.yt.getPlayerState() === 3 && !(this.mini && ++slow > 3)) this.quiet = setTimeout(check, 1500); // only slow, not blocked
         else this.silentStart();
       };
-      this.quiet = setTimeout(check, 4000);
+      let slow = 0; this.quiet = setTimeout(check, this.mini ? 2200 : 4000);
     };
     this.replay = go;
     if (this.yt) { if (this.yt.loadVideoById) go(); return; } // still starting up: onReady picks up the newest choice
@@ -140,6 +140,7 @@ export class Deck {
         onAutoplayBlocked: () => this.silentStart(),
         onStateChange: ({ data }) => {
           if (this.kind !== 'yt') return;
+          if (data === 1 && this.mini && !this.hushed) setTimeout(() => { if (this.turn && this.kind === 'yt' && !this.hushed && !this.tapping && this.yt.getPlayerState() === 1 && this.yt.isMuted()) { this.started = false; this.silentStart(); } }, 800); // it gave up on sound by itself
           if (data === 1) { if (!this.started) this.again(); this.started = true; clearTimeout(this.watch); clearTimeout(this.quiet); if (this.tapping && !this.yt.isMuted()) { this.tapping = false; this.on.tap(false); } }
           const list = this.item?.list && this.yt.getPlaylist?.();
           if (data === 0 && !(list && this.yt.getPlaylistIndex() < list.length - 1)) this.on.ended(); else this.on.change();
@@ -155,7 +156,11 @@ export class Deck {
   }
   silentStart() {
     if (this.kind !== 'yt' || this.started) return;
-    clearTimeout(this.quiet); this.yt.mute(); this.yt.playVideo(); if (!this.silent) { this.tapping = true; this.on.tap(true); }
+    clearTimeout(this.quiet);
+    if (this.mini && !this.hushed) { // a phone that should be the speaker: silence is no use. Lay the video ready, so that one real tap on it starts it with sound. After that it may go on by itself.
+      const videoId = this.item.v || this.videoId; this.yt.unMute(); this.yt.cueVideoById({ videoId, startSeconds: this.item.start || 0 }); this.tapping = true; return this.on.tap(true);
+    }
+    this.yt.mute(); this.yt.playVideo(); if (!this.silent) { this.tapping = true; this.on.tap(true); }
   }
   heard() { // has someone turned the sound on by touching the video?
     if (this.tapping && this.ytUp && this.started && !this.yt.isMuted()) { this.tapping = false; this.on.tap(false); }

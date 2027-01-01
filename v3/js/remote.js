@@ -73,30 +73,34 @@ function drawAway() {
 
 // ---------- this phone as the speaker ----------
 // The phone plays the same thing as the screens, in step with them, and the screens stay silent.
-let ears = false, follower, deck, wake, trim = store.get('trim', 0), earTip = ''; const synth = new Synth();
+let ears = false, follower, deck, wake, trim = store.get('trim', 0); const synth = new Synth();
 const mineSound = () => state?.sound === id;
+// An iPhone only lets a player make sound after a tap on that very player. Until then the TV keeps its own sound, so nobody sits in silence.
+function tapMe(on) { $('#speaker').classList.toggle('tapme', on); $('#eartip').hidden = !on; showSpeaker(); drawEar(); }
 function listen(on) {
   buzz();
+  if (on && state?.layer === 'ext') return note(`${state.ext || 'This app'} can't send its sound to the phone. Connect the ${tvIs()} to the car's Bluetooth instead.`), false;
   if (!on) { ears = false; stopEars(); if (mineSound()) send({ t: 'set', k: 'sound', v: 'tv' }); return drawEar(); }
   ears = true;
-  deck ||= new Deck({ change() { showSpeaker(); }, ended() { if (['sp', 'radio'].includes(deck.kind)) send({ t: 'spk', over: true }); }, error(text) { if (['sp', 'radio'].includes(follower.s?.item.k)) send({ t: 'spk', over: text }); else follower.failed(); showSpeaker(); }, tap(on) { earTip = on ? 'Tap the little player once for sound' : ''; drawEar(); } }, { mini: true });
+  deck ||= new Deck({ change() { showSpeaker(); }, ended() { if (['sp', 'radio'].includes(deck.kind)) send({ t: 'spk', over: true }); }, error(text) { if (['sp', 'radio'].includes(follower.s?.item.k)) send({ t: 'spk', over: text }); else follower.failed(); showSpeaker(); }, tap(on) { send({ t: 'ear', deaf: on }); tapMe(on); } }, { mini: true });
   follower ||= new Follower(deck, () => Date.now() + (link?.offset || 0), { trim: () => trim });
   deck.unlock(); synth.unlock(); stayAwake();
-  send({ t: 'set', k: 'sound', v: id }); drawEar();
+  send({ t: 'set', k: 'sound', v: id }); drawEar(); return true;
 }
 const stayAwake = async () => { if (ears) try { wake = await navigator.wakeLock?.request('screen'); } catch {} };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { stayAwake(); if (ears) synth.ac?.resume?.(); } });
-function stopEars() { follower?.set({}); synth.calm(); wake?.release?.().catch(() => {}); showSpeaker(); }
+function stopEars() { if (deck?.tapping) deck.tapping = false; tapMe(false); follower?.set({}); synth.calm(); wake?.release?.().catch(() => {}); showSpeaker(); }
 function earSync(m) { if (m.sound !== id) { if (ears) { ears = false; stopEars(); drawEar(); } return; } if (ears) { synth.rest(!!m.app); follower.set(m.app ? {} : m); showSpeaker(); } }
 function showSpeaker() { $('#speaker').hidden = !deck?.item || deck.kind === 'radio'; }
 setInterval(() => { if (ears && deck?.item && deck.started && ['sp', 'radio'].includes(deck.kind)) send({ t: 'spk', playing: deck.playing, pos: deck.pos, dur: deck.dur }); }, 1500);
 function drawEar() {
   const b = $('#ear'), here = mineSound(), lost = here && !ears; b.classList.toggle('on', here && ears);
   const other = state?.sound && state.sound !== 'tv' && !here;
-  b.replaceChildren(icon('sound', 18), lost ? 'Tap for sound' : here ? 'Sound here' : other ? 'Sound elsewhere' : state?.tvName || 'TV'); b.setAttribute('aria-label', 'Where the sound comes out');
+  b.replaceChildren(icon('sound', 18), lost ? 'Tap for sound' : here && deck?.tapping ? 'Tap the video' : here ? 'Sound here' : other ? 'Sound elsewhere' : state?.tvName || 'TV'); b.setAttribute('aria-label', 'Where the sound comes out');
   $('#volume').hidden = !!state?.own || !!state?.sound && state.sound !== 'tv'; drawTyping();
 }
-$('#ear').onclick = () => { const go = !(mineSound() && ears); listen(go); note(go ? 'Sound comes out of this phone. Use its volume buttons.' : 'Sound is back on the TV'); };
+$('#ear').onclick = () => { const go = !(mineSound() && ears); if (listen(go) === false) return; note(go ? 'Sound comes out of this phone. Use its volume buttons.' : 'Sound is back on the TV'); };
+$('#speaker').addEventListener('click', () => { if (deck?.tapping && deck.el) { deck.tapping = false; tapMe(false); send({ t: 'ear', deaf: false }); deck.play(); } });
 
 // ---------- this person's own Spotify ----------
 let library = [], libraryAt = 0;
@@ -179,7 +183,7 @@ function drawNow() {
 let typing = '';
 function drawTyping() {
   const t = state?.typing, i = $('#typed'), box = $('#typebox'), tip = $('#tip');
-  box.hidden = !t; $('#reacts').hidden = !!t; tip.textContent = state?.secret === 'pin' ? `Type the PIN on the ${tvIs()}.` : state?.secret ? `Sign in on the ${tvIs()} itself. You only do it once.` : earTip || (state?.layer === 'ext' && mineSound() ? `${state.now?.s || 'This app'} keeps its sound on the ${tvIs()}. Couch can't move it.` : mineSound() ? '' : VOLNOTE[state?.volNote]) || ''; tip.hidden = !tip.textContent;
+  box.hidden = !t; $('#reacts').hidden = !!t; tip.textContent = state?.secret === 'pin' ? `Type the PIN on the ${tvIs()}.` : state?.secret ? `Sign in on the ${tvIs()} itself. You only do it once.` : (state?.layer === 'ext' && mineSound() ? `${state.now?.s || 'This app'} keeps its sound on the ${tvIs()}. Couch can't move it.` : mineSound() ? '' : VOLNOTE[state?.volNote]) || ''; tip.hidden = !tip.textContent;
   if (t && typing !== t.ph) { typing = t.ph; i.value = t.v || ''; i.placeholder = t.ph; go('remote'); } else if (!t) { typing = ''; if (document.activeElement === i) i.blur(); }
 }
 $('#typed').oninput = () => send({ t: 'type', v: $('#typed').value });
@@ -386,6 +390,7 @@ const PADS = {
     cv.onpointerdown = e => { if (pts.length) { game({ p: pts, c, w, new: fresh || undefined }); pts = []; } r = cv.getBoundingClientRect(); cv.setPointerCapture(e.pointerId); last = at(e); fresh = true; pts.push(last); strokes.push({ c, w, p: [last] }); seg(last, last, c, w); flush(); };
     cv.onpointermove = e => { if (!last) return; const q = at(e); seg(last, q, c, w); last = q; pts.push(q); strokes.at(-1).p.push(q); flush(); }; cv.onpointerup = cv.onpointercancel = () => (last = null);
   },
+  cols(p, body) { body.append(h('p', {}, p.on ? 'Pick a column' : ' '), h('div.cols', { style: { '--me': p.color } }, p.full.map((full, col) => h('button', { disabled: full || !p.on, 'aria-label': 'Column ' + (col + 1), onclick: () => { buzz(14); game({ col, move: p.move }); } }, col + 1)))); },
   tap(p, body) { const b = h('button.tapall', { onpointerdown: e => { buzz(18); game({ tap: 1, x: e.clientX / innerWidth }); } }, p.title); body.append(b); },
 };
 

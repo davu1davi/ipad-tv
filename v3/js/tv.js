@@ -320,6 +320,10 @@ function mirrorLink() {
 // Netflix can't be mirrored, but this screen can play its own copy, signed in like any other, and the Couch bookmark keeps it level with the main one.
 let beside = '';
 function alongside(m) {
+  if (m.ext === 'Prime Video') { // its website doesn't play on an iPad, its app does: one tap looks up the same title there
+    const t = m.now?.dur > 0 ? String(m.now.t || '').split(',')[0].trim().slice(0, 80) : '', k = 'p' + t, el = $('#launch'); if (beside === k) return; beside = k; over = 'launch'; el.hidden = false; $('#mirror').hidden = true; el.style.setProperty('--c', '#1a98ff');
+    return el.replaceChildren(h('h1', {}, t || 'Prime Video'), h('p', {}, device() === 'Computer' ? "Prime Video can't be mirrored to this computer." : t ? "Prime Video can't be mirrored, but you can play the same thing in the Prime Video app here. Press play on both together." : 'Pick something on the main screen, then you can open it here too.'), t && device() !== 'Computer' && h('a.go', { href: 'https://www.primevideo.com/search?phrase=' + encodeURIComponent(t) }, 'Find it in the Prime Video app'));
+  }
   if (m.ext !== 'Netflix' || !m.watch) return;
   const u = /^https:\/\/www\.netflix\.com\/watch\/\d+$/.test(m.watch.u) ? m.watch.u : '', ready = store.get('fmark', '') === code; if (beside === 'x' + u) return; beside = 'x' + u;
   const pad = device() !== 'Computer', el = $('#launch'); over = 'launch'; el.hidden = false; $('#mirror').hidden = true; el.style.setProperty('--c', '#d40914');
@@ -401,6 +405,7 @@ function hear(who, m) {
       for (const k of ['s', 'art']) if (typeof m[k] !== 'string') delete m[k]; m.t = typeof m.title === 'string' ? m.title.slice(0, 160) : ''; m.s = (m.s || '').slice(0, 160); m.art = webURL(m.art); delete m.now; if (m.over) { toast(m.over === true ? 'Finished' : m.over, '#ff5d5d'); return next(true); } return deck.local ? undefined : deck.report(m);
     case 'key': return key(m.k, who);
     case 'g': return host.input(who, m);
+    case 'ear': if (who.id === sound && ['yt', 'tw', 'vimeo', 'file', 'hls', 'ia'].includes(deck.kind)) deck.hush(!m.deaf); return; // that phone can't play yet: keep the sound here until it can
     case 'react': return float(String(m.e).slice(0, 8));
     case 'play': { const it = valid(m.item); if (it) { if (layer === 'stage' || it.k !== 'app') say(`put on ${it.t}`); open(it); } return; }
     case 'queue': { const it = valid(m.item); if (!it || ['app', 'game', 'scene'].includes(it.k)) return; if (!now) return open(it); if (queue.length < 50) queue.push(it); say(`added ${it.t}`); return push(); }

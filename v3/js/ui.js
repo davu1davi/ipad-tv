@@ -34,6 +34,12 @@ const paths = {
   trails: 'M3 6h9.700v5H20v1.400h-8.700v-5H3zM21 17H8.300v-4.500H4v-1.400h5.700v4.500H21zM20.500 10.300a1.400 1.400 0 1 1 0 2.800 1.400 1.400 0 0 1 0-2.800z',
   tanks: 'M4 6h10v2.500h7v1.400h-7V16H4zm1.400 1.400v7.200h7.200V7.400zM3 17.500h12V19H3zM3 3.500h12V5H3zM9 9.300a1.700 1.700 0 1 1 0 3.400 1.700 1.700 0 0 1 0-3.400z',
   quiz: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 1.400a7.600 7.600 0 1 1 0 15.200 7.600 7.600 0 0 1 0-15.200zM12 7a3.200 3.200 0 0 0-3.200 3.100h1.500A1.700 1.700 0 1 1 12 11.800h-.750v2.200h1.500v-.900A3.200 3.200 0 0 0 12 7zm-.900 8.300h1.800v1.800h-1.800z',
+  race: 'M4 3h1.600v18H4zM6.500 4h3.500v3.500H6.500zM13.500 4H17v3.500h-3.500zM10 7.500h3.500V11H10zM17 7.500h3.500V11H17zM6.500 11H10v3.500H6.500zM13.500 11H17v3.500h-3.500z',
+  jump: 'M3 18.500h18V20H3zM14.500 12.500h4v5h-4zM4.500 5.500h5.500V11H4.500zM11.300 4.700h3.800v3.800h-1.500V7.300l-1.600 1.600-1.100-1.100 1.600-1.600h-1.200z',
+  bricks: 'M3 4h5.300v3H3zM9.300 4h5.400v3H9.300zM15.700 4H21v3h-5.300zM3 8h2.500v3H3zM6.500 8h5v3h-5zM12.500 8h5v3h-5zM7 18.500h10v2H7zM10.4 15a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0z',
+  four: 'M3.8 18a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0zM8.8 13a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0zM13.8 8a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0zM18.599999999999998 3.8a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0zM10 18a1 1 0 1 0 2 0a1 1 0 1 0 -2 0zM15 18a1 1 0 1 0 2 0a1 1 0 1 0 -2 0zM15 13a1 1 0 1 0 2 0a1 1 0 1 0 -2 0z',
+  words: 'M3 8h5v6H3zM9.500 5h5v6h-5zM16 9h5v6h-5zM3 18h18v1.600H3z',
+  rather: 'M3 5h8v14H3zM13 5h8v1.500h-8zM13 17.500h8V19h-8zM13 6.500h1.500v11H13zM19.500 6.500H21v11h-1.500z',
   sketch: 'M16.700 3.300 20.700 7.300 9 19l-5.300 1.300L5 15zM16.700 5.300 6.300 15.700l-.700 2.700 2.700-.700L18.700 7.300z',
   full: 'M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z',
   photo: 'M3 5h18v14H3zM5.200 7.200v7.200l3.600-3.600 3.900 3.900 2.600-2.600 3.500 3.500V7.200zM15.500 8.300a1.500 1.500 0 1 1 0 3 1.500 1.500 0 0 1 0-3z',
@@ -52,7 +58,7 @@ export function drawQR(QR, text) {
   for (const [k, v] of [['viewBox', `0 0 ${n} ${n}`], ['class', 'qr'], ['shape-rendering', 'crispEdges'], ['role', 'img'], ['aria-label', 'Code to connect a phone']]) s.setAttribute(k, v);
   p.setAttribute('d', d); s.append(p); return s;
 }
-export const VERSION = 30;
+export const VERSION = 31;
 export const ADDON = '1.8.0'; // the newest Chrome add-on, see helper/build.mjs
 export const addonNews = () => { const d = document.documentElement.dataset; return d.couchOld ? 'twice' : d.couchFull && d.couchVersion !== ADDON ? 'old' : ''; };
 // Keep up with new releases: look on opening, when the page comes back into view, and now and then while idle.
