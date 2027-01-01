@@ -51,8 +51,8 @@ export function drawQR(QR, text) {
   for (const [k, v] of [['viewBox', `0 0 ${n} ${n}`], ['class', 'qr'], ['shape-rendering', 'crispEdges'], ['role', 'img'], ['aria-label', 'Code to connect a phone']]) s.setAttribute(k, v);
   p.setAttribute('d', d); s.append(p); return s;
 }
-export const VERSION = 18;
-export const ADDON = '1.4.1'; // the newest Chrome add-on, see helper/build.mjs
+export const VERSION = 19;
+export const ADDON = '1.5.0'; // the newest Chrome add-on, see helper/build.mjs
 export const addonNews = () => { const d = document.documentElement.dataset; return d.couchOld ? 'twice' : d.couchFull && d.couchVersion !== ADDON ? 'old' : ''; };
 // Keep up with new releases: look on opening, when the page comes back into view, and now and then while idle.
 export function keepUp(idle = () => true) {

@@ -350,13 +350,16 @@ async function onSite() {
     for (const el of node.querySelectorAll('*')) if (el.shadowRoot && el !== hostEl) yield* deep(el.shadowRoot, sel);
   };
   const box = el => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height, x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
-  const shown = el => { const r = box(el); if (r.w < 14 || r.h < 14) return false; const c = getComputedStyle(el); return c.visibility !== 'hidden' && c.display !== 'none' && c.pointerEvents !== 'none' && !el.disabled && el.getAttribute('aria-hidden') !== 'true'; };
-  const PICK = 'a[href],button,input:not([type=hidden]),textarea,select,summary,[role=button],[role=link],[role=menuitem],[role=menuitemradio],[role=tab],[role=option],[role=switch],[role=checkbox],[tabindex="0"]';
+  const EPISODE = '[data-testid="episodes-playbutton"]'; // Prime hides these until a mouse is over the picture
+  const shown = el => { const r = box(el); if (r.w < 14 || r.h < 14) return false; if (prime && el.matches(EPISODE)) return true; const c = getComputedStyle(el); return c.visibility !== 'hidden' && c.display !== 'none' && c.pointerEvents !== 'none' && !el.disabled && el.getAttribute('aria-hidden') !== 'true'; };
+  const PICK = 'a[href],button,input:not([type=hidden]),textarea,select,summary,[role=button],[role=link],[role=menuitem],[role=menuitemradio],[role=tab],[role=option],[role=switch],[role=checkbox],[tabindex="0"],[data-uia="dropdown-menu-item"],[data-uia="dropdown-menu"] li';
   // Prime puts a button and a link on top of each other for every title, and arrows at the ends of rows: only the link counts.
   const doubled = el => { if (!calm) return false; if (el.matches(HOP.left + ',' + HOP.right) && !el.closest('#dv-web-player,.watch-video')) return true; const c = prime && el.closest('[data-testid="card"],[data-testid="super-carousel-card"]'), a = c && c.querySelector('a[href*="/detail/"]'); return !!a && a !== el; };
   const dialogOpen = () => [...deep(document, '[role=dialog],[aria-modal=true],dialog[open]')].filter(d => shown(d) && !d.closest('.mini-modal') && !d.querySelector('.mini-modal')).at(-1);
   const choices = () => {
-    const H = innerHeight, all = [...deep(document, PICK)].filter(el => { const r = box(el); return r.t < H * 2 && r.t + r.h > -H && r.w < innerWidth * .98 && shown(el) && !doubled(el); });
+    // A menu can be a tick box tucked out of sight, with only its label to see: then the label is what we choose.
+    const H = innerHeight, face = el => { if (!/^(checkbox|radio)$/.test(el.type) || shown(el)) return el; const l = el.labels?.[0]; return l && box(l).w >= 14 && box(l).h >= 14 && getComputedStyle(l).visibility !== 'hidden' && !l.querySelector(PICK) ? l : el; };
+    const all = [...deep(document, PICK)].map(face).filter(el => { const r = box(el); return r.t < H * 2 && r.t + r.h > -H && r.w < innerWidth * .98 && (el.tagName === 'LABEL' || shown(el)) && !doubled(el); });
     const dialog = dialogOpen();
     const inside = dialog && all.filter(el => dialog.contains(el));
     return inside?.length ? inside : all.filter(el => !(all.includes(el.parentElement) && box(el.parentElement).w - box(el).w < 8));
@@ -401,8 +404,8 @@ async function onSite() {
   function move(dir) {
     if (turning) return;
     const list = choices(); if (!list.length) return scrollBy({ top: dir === 'down' ? innerHeight * .7 : dir === 'up' ? -innerHeight * .7 : 0, behavior: 'smooth' });
-    if (!at?.isConnected || !shown(at)) { // where we were before, or the first thing in the middle of the screen
-      const was = again(); if (was) return choose(was);
+    if (!at?.isConnected || !(at.tagName === 'LABEL' ? box(at).w : shown(at))) { // where we were before, or the first thing in the middle of the screen
+      if (results(list)) return; const was = again(); if (was) return choose(was);
       const main = list.filter(el => { const r = box(el); return r.t >= 0 && r.t + r.h <= innerHeight; });
       return choose((main.length ? main : list).sort((a, b) => { const p = box(a), q = box(b); return Math.hypot(p.x - innerWidth * .2, p.y - innerHeight * .45) - Math.hypot(q.x - innerWidth * .2, q.y - innerHeight * .45); })[0]);
     }
@@ -412,12 +415,19 @@ async function onSite() {
       const b = box(el), along = (flat ? b.x - a.x : b.y - a.y) * sign; if (along < 6) continue;
       // gap across the direction of travel: zero when the two overlap
       const cross = flat ? Math.max(0, Math.max(a.t, b.t) - Math.min(a.t + a.h, b.t + b.h)) : Math.max(0, Math.max(a.l, b.l) - Math.min(a.l + a.w, b.l + b.w));
-      const off = flat ? Math.abs(b.y - a.y) : Math.abs(b.l - a.l), n = along + cross * (flat ? 9 : 2.5) + off * (flat ? .3 : .15);
-      if (flat && cross > a.h) continue;
+      const off = flat ? Math.abs(b.y - a.y) : Math.abs(b.l - a.l), n = along + cross * (flat ? 9 : 4) + off * (flat ? .3 : .15);
+      if (flat ? cross > Math.min(a.h, b.h) * .8 : along < a.h * .4 && cross > 0) continue; // beside it is not below it
       if (n < score) { score = n; best = el; }
     }
     if (calm && flat && !browse && (!best || box(best).l < -4 || box(best).l + box(best).w > innerWidth + 4) && turn(dir, best)) return;
     if (best) choose(best); else if (!flat) scrollBy({ top: sign * innerHeight * .7, behavior: 'smooth' });
+  }
+  // After a search: the first title under the search box.
+  const TITLE = 'a[href*="/detail/"],a[href*="/watch"],a[href*="/title/"],a[href*="/movie"],a[href*="/series"],a[href*="/show"],a[href*="/video"]'; let asked = null;
+  function results(list, sure) {
+    if (!asked) return; const y = asked.t + asked.h - 6, under = list.filter(e => box(e).t >= y && box(e).t < innerHeight && !/^(INPUT|TEXTAREA)$/.test(e.tagName)), titles = under.filter(e => e.matches(TITLE));
+    const el = (titles.length || sure ? titles : under).sort((a, b) => Math.round((box(a).t - box(b).t) / 40) || box(a).l - box(b).l)[0]; if (!el) return;
+    asked = null; choose(el); return true;
   }
   // Where we have been, so that coming back from a show lands on that show again.
   let trail = []; try { trail = JSON.parse(sessionStorage.getItem('couch.trail')) || []; } catch {}
@@ -490,6 +500,8 @@ async function onSite() {
       wiggle(); const x = first('[class*="closebutton"] button,button[class*="closebutton"],[class*="close-button"]') || button(/^(close|close player|exit player|exit)$/i); if (x) x.click();
       setTimeout(() => { if (watching(video())) history.back(); push(); }, x ? 1500 : 0); return;
     }
+    const menu = calm && [...document.querySelectorAll('[aria-expanded="true"]')].find(e => e.matches('[data-testid$="dropdown-trigger"],[aria-haspopup="listbox"],[data-uia="dropdown-toggle"]')); // close an open menu first
+    if (menu) { menu.click(); choose(menu.type === 'checkbox' && menu.labels?.[0] || menu); return; }
     if (netflix && dialogOpen()) { const x = first('[data-uia="previewModal-closebtn"],[data-uia*="close"]') || button(/^close$/i); if (x) { at = null; x.click(); return; } }
     if (location.pathname === s.start) return leave();
     at = null; ring.classList.remove('on'); history.back(); setTimeout(push, 800);
@@ -530,7 +542,7 @@ async function onSite() {
     const el = typable(); if (!el) return;
     Object.getOwnPropertyDescriptor(el.tagName === 'INPUT' ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype, 'value').set.call(el, String(m.v || '').slice(0, 120));
     el.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
-    if (m.done) { for (const t of ['keydown', 'keypress', 'keyup']) el.dispatchEvent(new KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, composed: true })); if (/youtube|tiktok|twitch/.test(location.hostname)) el.form?.requestSubmit?.(); el.blur(); at = null; setTimeout(push, 300); }
+    if (m.done) { for (const t of ['keydown', 'keypress', 'keyup']) el.dispatchEvent(new KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, composed: true })); if (/youtube|tiktok|twitch/.test(location.hostname)) el.form?.requestSubmit?.(); asked = box(el); trail = []; el.blur(); at = null; setTimeout(push, 300); for (const ms of [1800, 3500]) setTimeout(() => { if (asked && !at && !gone) results(choices(), true); }, ms); }
   }
 
   // ---------- the same link the TV uses ----------
