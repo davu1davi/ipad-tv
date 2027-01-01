@@ -142,6 +142,7 @@ for (const b of document.querySelectorAll('#dpad button')) { // hold to keep mov
   b.onpointerdown = e => { e.preventDefault(); fire(true); }; b.onpointerup = b.onpointercancel = b.onpointerleave = stop;
   b.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); send({ t: 'key', k }); } };
 }
+$('#fullb').append(icon('full', 22)); $('#fullb').onclick = () => { buzz(); send({ t: 'cmd', c: 'window' }); };
 const key = (i, label, fn, cls = '') => h('button' + cls, { 'aria-label': label, onclick: fn }, i.length < 5 && /^[-+]/.test(i) ? i : icon(i, 27));
 const playKey = key('play', 'Play or pause', () => cmd('toggle'), '.hot');
 // Volume of what is playing, not of the iPad.
@@ -161,7 +162,7 @@ $('#reacts').append(...['😂', '❤️', '🔥', '😱', '👏', '🍿'].map(e 
 const posNow = () => (state?.now?.dur ? Math.min(state.now.dur, state.now.pos + (state.now.playing ? (Date.now() - stateAt) / 1000 : 0)) : 0);
 function drawNow() {
   const n = state?.now, bar = $('#nowbar');
-  playKey.replaceChildren(icon(n?.playing ? 'pause' : 'play', 27));
+  playKey.replaceChildren(icon(n?.playing ? 'pause' : 'play', 27)); $('#fullb').hidden = !state?.canFull;
   if (state && Date.now() - volHeld > 900) paintVol(state.vol ?? 100);
   $('#app').style.setProperty('--now', n?.c || '#2b2d5a');
   if (ears && state?.layer === 'ext') stopEars();

@@ -35,6 +35,7 @@ const paths = {
   tanks: 'M4 6h10v2.500h7v1.400h-7V16H4zm1.400 1.400v7.200h7.200V7.400zM3 17.500h12V19H3zM3 3.500h12V5H3zM9 9.300a1.700 1.700 0 1 1 0 3.400 1.700 1.700 0 0 1 0-3.400z',
   quiz: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 1.400a7.600 7.600 0 1 1 0 15.200 7.600 7.600 0 0 1 0-15.200zM12 7a3.200 3.200 0 0 0-3.200 3.100h1.500A1.700 1.700 0 1 1 12 11.800h-.750v2.200h1.500v-.900A3.200 3.200 0 0 0 12 7zm-.900 8.300h1.800v1.800h-1.800z',
   sketch: 'M16.700 3.300 20.700 7.300 9 19l-5.300 1.300L5 15zM16.700 5.300 6.300 15.700l-.700 2.700 2.700-.700L18.700 7.300z',
+  full: 'M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z',
   photo: 'M3 5h18v14H3zM5.200 7.200v7.200l3.600-3.600 3.900 3.900 2.600-2.600 3.500 3.500V7.200zM15.500 8.300a1.500 1.500 0 1 1 0 3 1.500 1.500 0 0 1 0-3z',
 };
 export function icon(name, size = 24) {
@@ -51,8 +52,8 @@ export function drawQR(QR, text) {
   for (const [k, v] of [['viewBox', `0 0 ${n} ${n}`], ['class', 'qr'], ['shape-rendering', 'crispEdges'], ['role', 'img'], ['aria-label', 'Code to connect a phone']]) s.setAttribute(k, v);
   p.setAttribute('d', d); s.append(p); return s;
 }
-export const VERSION = 26;
-export const ADDON = '1.6.4'; // the newest Chrome add-on, see helper/build.mjs
+export const VERSION = 27;
+export const ADDON = '1.7.0'; // the newest Chrome add-on, see helper/build.mjs
 export const addonNews = () => { const d = document.documentElement.dataset; return d.couchOld ? 'twice' : d.couchFull && d.couchVersion !== ADDON ? 'old' : ''; };
 // Keep up with new releases: look on opening, when the page comes back into view, and now and then while idle.
 export function keepUp(idle = () => true) {

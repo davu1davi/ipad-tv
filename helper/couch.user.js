@@ -269,6 +269,14 @@ const MARK = typeof BOOKMARK !== 'undefined' && window.__couch;
 const load = async () => { if (MARK) return { url: location.href, saver: true, sid: 'mark', at: Date.now(), ...NAMES.find(n => n.re.test(location.hostname)), ...MARK }; try { return JSON.parse(await GM.getValue('session', 'null')); } catch { return null; } };
 const EXT = typeof EXTENSION !== 'undefined'; // the Chrome add-on: it can also keep the window full screen
 const full = () => EXT && chrome.runtime.sendMessage('full').catch(() => {});
+const resize = () => EXT && chrome.runtime.sendMessage('window').catch(() => {}); // full screen on or off, from the phone
+// Chrome lets a page make sound only after someone has pressed something on it. The add-on can make that one press, so nobody has to reach for the computer.
+const awake = () => !EXT || !!navigator.userActivation?.hasBeenActive;
+let waking = null;
+const wakeUp = () => awake() ? Promise.resolve(true) : waking ||= (async () => {
+  try { await chrome.runtime.sendMessage('touch'); for (let i = 0; i < 20 && !awake(); i++) await new Promise(r => setTimeout(r, 50)); } catch {}
+  waking = null; return awake();
+})();
 const NAMES = [['Netflix', '#d40914', /netflix\.com$/], ['Disney+', '#1b4fd1', /disneyplus\.com$/], ['Hulu', '#1ce783', /hulu\.com$/], ['Prime Video', '#1a98ff', /(primevideo|amazon)\.com$/], ['HBO Max', '#6a5cff', /(hbomax|max)\.com$/], ['Paramount+', '#0a5cff', /paramountplus\.com$/], ['Tubi', '#8b3dff', /tubitv\.com$/], ['ESPN', '#d11a22', /espn\.com$/], ['Crunchyroll', '#f47521', /crunchyroll\.com$/], ['This page', '#33333a', /./]].map(([name, c, re]) => ({ name, c, re }));
 const save = s => MARK ? Promise.resolve() : GM.setValue('session', JSON.stringify(s));
 
@@ -316,7 +324,7 @@ function onCouch() {
     // The first add-on (1.1) could end up installed twice. It writes '1' here; we write '2', so its presence shows.
     const older = () => { if (root.dataset.couchHelper === '1') { root.dataset.couchOld = '1'; dispatchEvent(new Event('couch-old')); } };
     older(); root.dataset.couchHelper = '2'; setTimeout(older, 1200);
-    root.dataset.couchFull = '1'; root.dataset.couchVersion = chrome.runtime.getManifest().version; addEventListener('couch-full', full);
+    root.dataset.couchFull = '2'; root.dataset.couchVersion = chrome.runtime.getManifest().version; addEventListener('couch-full', full); addEventListener('couch-window', resize); addEventListener('couch-touch', wakeUp); dispatchEvent(new Event('couch-here'));
   }
   addEventListener('couch-go', async () => {
     let d; try { d = JSON.parse(root.dataset.couchGo); } catch { return; }
@@ -494,11 +502,12 @@ async function onSite() {
     const near = e => Math.hypot(box(e).x - held.x, box(e).y - held.y), el = choices().filter(e => nameOf(e) === held.n && near(e) < 220).sort((a, b) => near(a) - near(b))[0];
     if (el) { at = el; held = null; try { if (!/^(INPUT|TEXTAREA)$/.test(el.tagName)) el.focus({ preventScroll: true }); } catch {} follow(); }
   }, 300);
+  const starts = el => !!el.closest(PLAY) || !!el.closest(EPISODE) || !!el.closest(SKIPS) || /\/watch\//.test(el.closest('a')?.href || '') || /\b(play|resume|watch|episode|continue)\b/i.test(label(el));
   function press(el) {
     if (trail.at(-1)?.n !== nameOf(el)) trail = [...trail, { n: nameOf(el), y: box(el).y + scrollY }].slice(-8); halted = false; try { sessionStorage.setItem('couch.trail', JSON.stringify(trail)); } catch {}
     if (/^(INPUT|TEXTAREA)$/.test(el.tagName)) { el.focus(); return push(); }
-    mouse(el, 'pointerdown', PointerEvent); mouse(el, 'mousedown'); mouse(el, 'pointerup', PointerEvent); mouse(el, 'mouseup'); el.click();
-    setTimeout(settle, 900); setTimeout(settle, 3000);
+    const go = () => { mouse(el, 'pointerdown', PointerEvent); mouse(el, 'mousedown'); mouse(el, 'pointerup', PointerEvent); mouse(el, 'mouseup'); el.click(); setTimeout(settle, 900); setTimeout(settle, 3000); };
+    awake() || calm && !starts(el) ? go() : wakeUp().then(go); // a show is about to start: make sure it may have sound
   }
   // A title's own page or pop-up just opened: put the choice on Play, so OK twice starts it.
   let place0 = '', seen = null, lookBack = 0;
@@ -516,7 +525,7 @@ async function onSite() {
   addEventListener('pointerup', e => { if (!e.isTrusted) return; touched = true; // the phone's presses come through here too, and don't count
     msg.classList.remove('on'); const v = video(); if (watching(v)) { if (v.paused && wanted) v.play().catch(() => {}); if (!EXT) try { (root.requestFullscreen || root.webkitRequestFullscreen)?.call(root)?.catch?.(() => {}); } catch {} } wanted = false; push(); }, true);
   function settle() { const v = video(); if (watching(v) && v.paused && !touched && !halted) start(v); push(); }
-  function start(v) { v.play().then(() => { wanted = false; push(); }, e => { if (e.name === 'NotAllowedError') { wanted = true; say(EXT ? 'Click once to start. The phone does the rest.' : 'Tap the iPad once to start. The phone does the rest.', 9000); push(); } }); }
+  function start(v, tried) { v.play().then(() => { wanted = false; push(); }, async e => { if (e.name === 'NotAllowedError') { if (EXT && !tried && await wakeUp()) return start(v, true); wanted = true; say(EXT ? 'Click once to start. The phone does the rest.' : 'Tap the iPad once to start. The phone does the rest.', 9000); push(); } }); }
 
   for (const ms of [1500, 4000]) setTimeout(() => {
     settle(); // the page we just arrived on may be a show that Safari held back
@@ -578,7 +587,9 @@ async function onSite() {
     move(k);
   }
   let vol = 100, volNote;
-  function command(m) {
+  function command(m, sure) {
+    if (m.c === 'window') return resize();
+    if (!sure && !awake() && /^(toggle|mute|vol)$/.test(m.c)) return wakeUp().then(() => command(m, true));
     const v = video();
     if (m.c === 'toggle') toggle();
     else if (m.c === 'rel' && v) jump(v, +m.v || 0);
@@ -613,7 +624,7 @@ async function onSite() {
     const v = video(), on = v && (watching(v) || v.tagName === 'AUDIO' || !v.paused) && !(v.muted && !watching(v)), n = x => (isFinite(x) ? x || 0 : 0), pw = field();
     return { t: 'state', layer: 'ext', ext: s.name, now: { id: 'ext:' + s.name, k: 'ext', t: on ? title() : s.name, s: s.name, c: s.c, playing: !!on && !v.paused, pos: on ? n(v.currentTime) : 0, dur: on ? n(v.duration) : 0, seek: !netflix || !!on && nf({}) },
       typing: typable() ? { v: typable().value, ph: typable().placeholder || 'Type here' } : undefined, secret: pin(pw) ? 'pin' : pw && !typable() && /^(password|email|tel)$/.test(pw.type) || undefined, tap: wanted || undefined,
-      helper: true, tvName: EXT ? 'Computer' : 'iPad', saver: s.saver, city: s.city, key: s.key, muted: !!v?.muted, vol, volNote, queue: [], people: [...here].map(id => people.get(id)) };
+      helper: true, canFull: EXT || undefined, tvName: EXT ? 'Computer' : 'iPad', saver: s.saver, city: s.city, key: s.key, muted: !!v?.muted, vol, volNote, queue: [], people: [...here].map(id => people.get(id)) };
   }
   let last = '', heard = null; // the last player we set the volume on
   const push = () => { const m = state(); last = JSON.stringify([m.now.t, m.now.playing, m.typing?.ph, m.secret, m.tap, m.now.dur | 0]); link.all(m); };

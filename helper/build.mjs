@@ -38,16 +38,33 @@ ${src}
 
 // And as an add-on for Chrome or Edge on a computer: starts by itself and keeps the window full screen.
 // Raise VERSION here and ADDON in v3/js/ui.js together. KEY is a public key: it keeps the add-on's identity, so a newer copy replaces the older one.
-const VERSION = '1.6.4', KEY = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyrnUNlbJysw2zil7nq2tc5IL+MB9kNNvhdYUHHCT1OtDxO2XVznW9Rgmxrxf2rI0oqjj/TVP3JFbJMxmXgtTgPW4sMXLCJFBAoiZQp170Za9P9WZRH09V8igIg4AEOx4N0AwWv/hcHRt1fQEQ8jmPhLbL7khNzQL+2FuKbvs7hAr4sFBAc2FjM+hNorX4EXZ2PdjQsVRTLXbjTbKsvV62K4+JPKb08jyFu8az0kSNr5sAMd22kG5ouhzo0pSKzcqS2eIif4zwZBtT4zfgqEU4ED3YN8Ign05bFK4nThKZYHj6aAPUi7XaOQuO/kE1dY+8wzga8b7oDlhzxq3rJ+rNwIDAQAB';
+const VERSION = '1.7.0', KEY = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyrnUNlbJysw2zil7nq2tc5IL+MB9kNNvhdYUHHCT1OtDxO2XVznW9Rgmxrxf2rI0oqjj/TVP3JFbJMxmXgtTgPW4sMXLCJFBAoiZQp170Za9P9WZRH09V8igIg4AEOx4N0AwWv/hcHRt1fQEQ8jmPhLbL7khNzQL+2FuKbvs7hAr4sFBAc2FjM+hNorX4EXZ2PdjQsVRTLXbjTbKsvV62K4+JPKb08jyFu8az0kSNr5sAMd22kG5ouhzo0pSKzcqS2eIif4zwZBtT4zfgqEU4ED3YN8Ign05bFK4nThKZYHj6aAPUi7XaOQuO/kE1dY+8wzga8b7oDlhzxq3rJ+rNwIDAQAB';
 const ext = at('extension/'); mkdirSync(ext, { recursive: true });
 const pages = match.filter(m => !m.includes('githack')), site = 'https://davu1davi.github.io/ipad-tv/';
 writeFileSync(new URL('manifest.json', ext), JSON.stringify({
   manifest_version: 3, name: 'Couch', version: VERSION, key: KEY, description: 'Lets your phone control Netflix and other streaming sites opened from Couch.',
-  icons: { 512: 'icon.png' }, permissions: ['storage'], host_permissions: [site + '*'], background: { service_worker: 'background.js' },
+  icons: { 512: 'icon.png' }, permissions: ['storage', 'debugger'], host_permissions: [site + '*'], background: { service_worker: 'background.js' },
   content_scripts: [{ matches: pages, js: ['content.js'], run_at: 'document_end', all_frames: true }, { matches: ['https://*.netflix.com/*'], js: ['netflix.js'], run_at: 'document_end', world: 'MAIN' }],
 }, null, 2) + '\n');
 writeFileSync(new URL('background.js', ext), `// Full screen that survives going from Couch to Netflix and back. A web page alone cannot do that.
-chrome.runtime.onMessage.addListener((m, from) => { if (m === 'full' && from.tab) chrome.windows.update(from.tab.windowId, { state: 'fullscreen' }); });
+// Turned off from the phone, it stays off until turned on again or Chrome is restarted.
+async function size(tab, flip) {
+  const { small } = await chrome.storage.session.get('small'), w = await chrome.windows.get(tab.windowId);
+  const on = flip ? w.state !== 'fullscreen' : !small;
+  if (flip) await chrome.storage.session.set({ small: !on });
+  if (on !== (w.state === 'fullscreen')) { if (on) await chrome.windows.update(w.id, { state: 'fullscreen' }); else { await chrome.windows.update(w.id, { state: 'normal' }); await chrome.windows.update(w.id, { state: 'maximized' }).catch(() => {}); } }
+}
+// Chrome keeps a page silent until someone has pressed something on it. This tells Chrome that someone did, on their phone.
+// It is the only thing the debugger permission is used for: it runs nothing on the page and lets go at once.
+async function touch(tab) {
+  const t = { tabId: tab.id }; await chrome.debugger.attach(t, '1.3');
+  try { await chrome.debugger.sendCommand(t, 'Runtime.evaluate', { expression: '0', userGesture: true }); } finally { await chrome.debugger.detach(t).catch(() => {}); }
+}
+chrome.runtime.onMessage.addListener((m, from, reply) => {
+  if (!from.tab || from.frameId) return;
+  const job = m === 'full' ? size(from.tab) : m === 'window' ? size(from.tab, true) : m === 'touch' ? touch(from.tab) : null;
+  if (job) { job.then(() => reply(true), () => reply(false)); return true; }
+});
 // Just added: refresh Couch pages that are already open, so they notice.
 chrome.runtime.onInstalled.addListener(async () => {
   const open = await chrome.tabs.query({ url: '${site}*' });

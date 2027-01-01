@@ -137,11 +137,12 @@ function valid(it) { // items can come from a phone: only accept what we underst
   if (['yt', 'ia', 'tw', 'vimeo'].includes(out.k)) { for (const k of ['v', 'list', 'ia', 'ch', 'video', 'h']) if (word(it[k])) out[k] = it[k]; return out.id && (out.v || out.list || out.ia || out.ch || out.video) ? out : null; }
   return null;
 }
-function open(item) {
+function open(item, sure) {
   if (!item) return;
   if (MIRROR) return link.send({ t: 'play', item: slim(item) });
   closeOver();
   if (item.k === 'app') return launch(item);
+  if (!sure && canPress() && !heardOnce && !pressed()) return pressSelf().then(() => open(item, true));
   stageFor(item);
   if (item.k !== 'game' && item.k !== 'scene') { remember(item); if (item.k === 'sp' && spots.size) useSpot(ownerOf(item)); deck.app = spotOn(); if (item.k === 'sp') speaker?.want(item.uri); if (item.uri === 'collection/tracks' && !deck.app) { toast('Open Couch on the phone with Spotify first', '#ff5d5d'); return goHome(); } deck.load(item); if (item.k === 'radio') $('#radio').hidden = false; osd(6000); }
   push();
@@ -182,6 +183,10 @@ function closeOver() { over = null; $('#launch').hidden = $('#pair').hidden = tr
 // Without it, iPadOS wants a finger to open another app, so we offer one big button.
 const helper = () => document.documentElement.dataset.couchHelper;
 const full = () => { if (document.documentElement.dataset.couchFull) return dispatchEvent(new Event('couch-full')); const d = document.documentElement; try { (d.requestFullscreen || d.webkitRequestFullscreen)?.call(d)?.catch?.(() => {}); } catch {} };
+// The add-on can make the one press Chrome wants before it allows sound, so nobody has to reach for the computer.
+const canPress = () => document.documentElement.dataset.couchFull === '2', pressed = () => !!navigator.userActivation?.hasBeenActive;
+let heardOnce = false; const soundOn = () => { if (heardOnce) return; heardOnce = true; if (!deck.item) deck.unlock(); host.unlock(); deck.wire(host.ac); };
+async function pressSelf() { dispatchEvent(new Event('couch-touch')); for (let i = 0; i < 24 && !pressed(); i++) await new Promise(r => setTimeout(r, 50)); if (pressed()) soundOn(); }
 // Once we have left for Netflix a dead connection would strand everyone on an error page, so look before leaving.
 const answers = (u, ms) => Promise.race([fetch(u, { mode: 'no-cors', cache: 'no-store', credentials: 'omit' }).then(() => true, () => false), new Promise(r => setTimeout(() => r(false), ms))]);
 const reach = async url => await answers(url, 6000) || answers(new URL('../sw.js?' + Date.now(), location.href), 5000); // a site may refuse the question itself
@@ -251,7 +256,7 @@ function state() {
     t: 'state', layer: over || layer, sleep: sleepAt, saver: settings.saver, city: settings.city, key: settings.ytKey,
     now: now && { id: now.id, k: now.k, t: d ? deck.title : now.t, s: now.s, c: now.c, playing: d ? deck.playing : true, pos: d ? deck.pos : 0, dur: d ? deck.dur : 0 },
     sound, spot, own: deck.own && !!deck.item && !deck.local || undefined, tvName: device(), screens: [...screens.values()].map(({ id, name }) => ({ id, name })), addon: addonNews() || undefined, helper: !!helper() || store.get('mark', '') === code, mark: !helper() && store.get('mark', '') === code || undefined, item: over === 'launch' ? $('#launch h1')?.textContent : undefined,
-    muted: deck.muted, vol: deck.vol, volNote: deck.volNote || undefined, tap: deck.tapping || undefined,
+    canFull: canPress() || undefined, muted: deck.muted, vol: deck.vol, volNote: deck.volNote || undefined, tap: deck.tapping || undefined,
     queue: queue.map(q => ({ id: q.id, t: q.t, c: q.c })), people: [...people.values()].filter(p => p.here).map(({ id, name, color }) => ({ id, name, color })),
   };
 }
@@ -351,7 +356,7 @@ const link = MIRROR ? mirrorLink() : new TvLink(code, {
     const name = String(m.name || 'Phone').slice(0, 14), back = !!who;
     if (!who) { const used = new Set([...people.values()].map(x => x.color)); people.set(p.id, who = { id: p.id, color: PLAYER_COLORS.find(c => !used.has(c)) || PLAYER_COLORS[people.size % 8] }); }
     const wasHere = who.here; who.name = name; who.here = true;
-    if (!wasHere) { drawWho(); if (!back) toast(`${name} joined`, who.color); host.join(who); if (over === 'pair') closeOver(); }
+    if (!wasHere) { if (canPress() && $('#power') && !$('#scode')?.value) powerOn(true); drawWho(); if (!back) toast(`${name} joined`, who.color); host.join(who); if (over === 'pair') closeOver(); }
     link.send(p.id, { t: 'you', color: who.color, name });
     if (p.id === sound) $('#ears').textContent = soundName();
     link.send(p.id, state()); sendMine(p.id); host.resend(p.id); pushSoon();
@@ -400,6 +405,7 @@ function command({ c, v, to: m2 }, say) {
   else if (c === 'vol') { deck.volume(m2 != null ? +m2 || 0 : deck.vol + (+v || 0)); host.level(deck.vol); toast(`Volume ${deck.vol}%`, '#f4f4f5', 'vol'); push(); }
   else if (c === 'next') next(false);
   else if (c === 'stop') goHome();
+  else if (c === 'window') dispatchEvent(new Event('couch-window'));
   else if (c === 'pair') showPair();
   else if (c === 'setup') { goHome(); location.href = 'setup.html'; }
   else if (c === 'sleep') {
@@ -494,19 +500,23 @@ $('#second').onsubmit = e => {
   e.preventDefault(); const c = cleanCode($('#scode').value); if (c.length !== 6 || c === code) return ($('#scode').value = '');
   store.set('mirror', c); location.reload();
 };
-$('#power').onclick = () => {
-  $('#second').remove();
-  const p = $('#power'); deck.unlock(); host.unlock(); deck.wire(host.ac); awake(); skyFor();
+function powerOn(own) { // own: started by itself, without anyone touching this screen
+  const p = $('#power'); if (!p || p.classList.contains('go')) return; $('#second')?.remove();
+  if (!own) soundOn(); awake(); skyFor();
   p.classList.add('go'); setTimeout(() => p.remove(), 520); try { sessionStorage.setItem('couch.on', 1); } catch {}
   full();
-};
+}
+$('#power').onclick = () => powerOn();
+// With the add-on Couch starts by itself: as soon as a phone connects, or after a few seconds.
+const selfStart = () => { if (MIRROR || !canPress()) return; const idle = () => document.activeElement?.id !== 'scode' && !$('#scode')?.value; if ([...people.values()].some(p => p.here)) return powerOn(true); setTimeout(() => idle() && powerOn(true), 4000); };
 $('.wave').append(...Array.from({ length: 23 }, (_, i) => h('i', { style: { '--h': (.25 + Math.abs(Math.sin(i * 1.7)) * .75).toFixed(2), 'animation-delay': -(i * .37 % 1.1) + 's' } })));
 drawRows();
 // Coming back from Netflix: no start screen, straight to the shelves. The next touch, if any, switches sound on.
 let back; try { back = sessionStorage.getItem('couch.on'); } catch {}
 let brought; if (location.hash.startsWith('#from=')) { back = 1; try { brought = JSON.parse(decodeURIComponent(location.hash.slice(6))); } catch {} history.replaceState(null, '', location.pathname + location.search); }
 if (MIRROR) startMirror();
-else if (back) { $('#second').remove(); $('#power').remove(); try { const s = sessionStorage.getItem('couch.sound'); if (s && s !== 'tv') { people.has(s) || people.set(s, { id: s, name: 'the', color: PLAYER_COLORS[0] }); setSound(s); } } catch {} awake(); skyFor(); addEventListener('pointerdown', () => { if (!deck.item) deck.unlock(); host.unlock(); deck.wire(host.ac); awake(); }, { once: true }); }
+else if (back) { $('#second').remove(); $('#power').remove(); try { const s = sessionStorage.getItem('couch.sound'); if (s && s !== 'tv') { people.has(s) || people.set(s, { id: s, name: 'the', color: PLAYER_COLORS[0] }); setSound(s); } } catch {} awake(); skyFor(); addEventListener('pointerdown', () => { soundOn(); awake(); }, { once: true }); }
+else { selfStart(); addEventListener('couch-here', selfStart); }
 addEventListener('couch-pending', () => { let it; try { it = valid(JSON.parse(document.documentElement.dataset.couchPending)); } catch {} if (it) open(it); });
 if (brought) { const it = valid(brought); if (it) setTimeout(() => open(it), 300); }
 addEventListener('pageshow', e => { if (e.persisted) location.reload(); }); // Safari's own back button

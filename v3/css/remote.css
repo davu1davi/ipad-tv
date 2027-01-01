@@ -15,7 +15,8 @@ input::placeholder{color:#8b8b95}
 #status{display:flex;align-items:center;gap:8px;font-size:15px;color:#c9c9cf}#status::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--s,#ffc53d)}
 .tab{flex:1;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 #tab-remote{display:flex;flex-direction:column;justify-content:space-evenly;gap:12px;padding:4px 22px 12px;overflow:hidden}
-#padwrap{flex:1 1 auto;min-height:190px;display:grid;place-items:center;container-type:size}
+#padwrap{position:relative;flex:1 1 auto;min-height:190px;display:grid;place-items:center;container-type:size}
+#fullb{position:absolute;right:0;top:0;z-index:2;width:44px;height:44px;border-radius:22px;display:grid;place-items:center;color:var(--dim)}#fullb:active{background:rgba(255,255,255,.2);color:var(--ink)}
 #dpad{--d:min(100cqw,100cqh,330px);position:relative;width:var(--d);height:var(--d);border-radius:50%;overflow:hidden;background:rgba(255,255,255,.075);touch-action:none}
 #dpad button[data-k]:not(#ok){position:absolute;inset:0;clip-path:polygon(50% 50%,0 0,100% 0)}
 #dpad button:not(#ok):active{background:radial-gradient(circle at 50% 0,rgba(255,255,255,.26),transparent 62%)}
