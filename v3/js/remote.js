@@ -1,6 +1,6 @@
-import { $, h, icon, store, clock, dark, webURL, drawQR, keepUp, VERSION } from './ui.js';
+import { $, h, icon, store, clock, dark, webURL, drawQR, keepUp, catchUp, VERSION } from './ui.js';
 import QR from '../vendor/qr.mjs';
-import { ROWS, SHELVES, find, movies, youtube, fromLink, website } from './catalog.js';
+import { ROWS, SHELVES, find, movies, youtube, fromLink, website, withSites } from './catalog.js';
 import { LOGOS } from './logos.js';
 import { Deck } from './players.js';
 import { Follower } from './sync.js';
@@ -34,7 +34,7 @@ function connect() {
   // Keep the code in the address, so a home screen icon opens straight into this TV.
   const u = new URL(location.href); u.searchParams.set('tv', code); history.replaceState(null, '', u); store.set('tv', code);
   $('#join').hidden = true; $('#app').hidden = false; $('#me').replaceChildren(h('span', {}, name)); status('connecting');
-  const l = link = new RemoteLink(code, id, { name }, { state: s => link === l && status(s), message: m => link === l && hear(m), rtt: () => {} });
+  const l = link = new RemoteLink(code, id, { name, ver: VERSION }, { state: s => link === l && status(s), message: m => link === l && hear(m), rtt: () => {} });
 }
 let lostTimer;
 const tvIs = () => (state?.tvName === 'Computer' ? 'computer' : 'iPad'); // what the TV is
@@ -48,7 +48,8 @@ function status(s) {
 }
 function hear(m) {
   if (m.t === 'you') { webDev = null; offerSpotify(); const k = store.get('ytKeyNew', ''); if (k) { send({ t: 'set', k: 'ytKey', v: k }); store.set('ytKeyNew', ''); note('YouTube search is on'); } me = m; document.documentElement.style.setProperty('--me', m.color); }
-  else if (m.t === 'state') { if (state && player.cur && state.sound !== m.sound) setTimeout(() => player.move(), 50); if (away) { away = ''; $('#status').textContent = 'Connected'; } state = m; drawAway(); drawAllow(); stateAt = Date.now(); drawNow(); if (tab === 'more') drawMore(); else moreKey = ''; }
+  else if (m.t === 'state') { if (state && player.cur && state.sound !== m.sound) setTimeout(() => player.move(), 50); if (away) { away = ''; $('#status').textContent = 'Connected'; } state = m; if (m.ver > VERSION && calm() && catchUp()) note('Getting the newest Couch'); drawAway(); drawAllow(); stateAt = Date.now(); drawNow(); if (tab === 'more') drawMore(); else moreKey = ''; }
+  else if (m.t === 'addsite') siteSheet();
   else if (m.t === 'mine') { mine = m.items; sites = m.sites || []; if (tab === 'watch') drawWatch(); siteDone(); }
   else if (m.t === 'pad') showPad(m.pad);
   else if (m.t === 'connect') spotify.connected() ? offerSpotify() : connectSpotify();
@@ -248,10 +249,10 @@ function siteSheet(old) {
 }
 function siteDone() {
   if (!siteWait) return; const { text, url, timer } = siteWait; clearTimeout(timer); siteWait = null; note(text);
-  const i = sites.findIndex(x => x.url === url); if (i >= 0 && tab === 'watch' && shelf === 'apps') { const el = [...$('#grid').querySelectorAll('.card')].at(i - sites.length); for (const ms of [0, 60, 200]) setTimeout(() => el.scrollIntoView({ block: 'center' }), ms); } // cards only get their real height once they come into view
+  const i = sites.findIndex(x => x.url === url); if (i >= 0 && tab === 'watch' && shelf === 'apps') { const el = [...$('#grid').querySelectorAll('.card')][3 + i]; for (const ms of [0, 60, 200]) setTimeout(() => el.scrollIntoView({ block: 'center' }), ms); } // cards only get their real height once they come into view
 }
 function drawWatch() {
-  const all = [{ ...SHELVES[0], items: [...SHELVES[0].items, ...sites] }, ...(mine.length ? [{ id: 'mine', t: 'My list', items: mine }] : []), ...SHELVES.slice(1).map(r => (r.id === 'music' && library.length ? { ...r, items: library } : r))];
+  const all = [{ ...SHELVES[0], items: withSites(SHELVES[0].items, sites) }, ...(mine.length ? [{ id: 'mine', t: 'My list', items: mine }] : []), ...SHELVES.slice(1).map(r => (r.id === 'music' && library.length ? { ...r, items: library } : r))];
   if (!all.some(r => r.id === shelf)) shelf = 'apps';
   $('#chips').replaceChildren(...all.map(r => h('button' + (r.id === shelf ? '.on' : ''), { onclick: () => { shelf = r.id; drawWatch(); $('#tab-watch').scrollTop = 0; } }, r.t)));
   const row = all.find(r => r.id === shelf);
@@ -353,6 +354,7 @@ async function sendPhoto(file) {
 }
 
 // ---------- game pads ----------
+const calm = () => !ears && $('#gamepad').hidden; // a good moment to reload
 let padStop = null, padSig = '';
 const game = m => send({ t: 'g', ...m });
 function throttle(fn) { let last = 0, wait, args; return (...a) => { args = a; const gap = link?.direct ? 16 : 45, now = performance.now(); if (now - last >= gap) { last = now; fn(...args); } else if (!wait) wait = setTimeout(() => { wait = null; last = performance.now(); fn(...args); }, gap - (now - last)); }; }
@@ -417,4 +419,4 @@ const PADS = {
 
 go('remote');
 if (code.length === 6 && name) connect(); else $('#join').hidden = false;
-keepUp(() => !state?.now);
+keepUp(calm); // also while something plays, just not in the middle of a game or as the speaker

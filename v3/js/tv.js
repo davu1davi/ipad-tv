@@ -1,5 +1,5 @@
-import { $, h, icon, store, clock, dark, webURL, PLAYER_COLORS, drawQR, keepUp, VERSION, addonNews } from './ui.js';
-import { SHELVES, find, parseM3U, website, driven } from './catalog.js';
+import { $, h, icon, store, clock, dark, webURL, PLAYER_COLORS, drawQR, keepUp, catchUp, VERSION, addonNews } from './ui.js';
+import { SHELVES, find, parseM3U, website, driven, withSites, ADDSITE } from './catalog.js';
 import { LOGOS } from './logos.js';
 import { TvLink, RemoteLink, rid, cleanCode } from './link.js';
 import { Follower, device } from './sync.js';
@@ -68,7 +68,7 @@ let rows = [], at = { r: 0, c: 0 }; const memory = {};
 function shelf() {
   const seen = recent.map(r => find(r.id) || r).filter(r => r.k !== 'app' && (r.k !== 'sp' || spotItems.length));
   const shelves = SHELVES.slice(1).map(r => (r.id === 'music' && spotItems.length ? { ...r, items: spotItems } : r));
-  return [{ ...SHELVES[0], items: [...SHELVES[0].items, ...sites] }, ...(mine.length ? [{ id: 'mine', t: 'My list', items: mine.map(m => find(m.id) || m) }] : []), ...(seen.length ? [{ id: 'recent', t: 'Recent', items: seen }] : []), ...shelves];
+  return [{ ...SHELVES[0], items: withSites(SHELVES[0].items, sites, true) }, ...(mine.length ? [{ id: 'mine', t: 'My list', items: mine.map(m => find(m.id) || m) }] : []), ...(seen.length ? [{ id: 'recent', t: 'Recent', items: seen }] : []), ...shelves];
 }
 const mark = name => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS(s.namespaceURI, 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'mark'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', LOGOS[name]); p.setAttribute('fill', 'currentColor'); s.append(p); return s; };
 const SCENE = { outside: 'linear-gradient(#16245c,#80406a 60%,#f0905a)', fire: 'radial-gradient(90% 90% at 50% 110%,#ff8a1f,#8a2a08 45%,#160803)', rain: 'linear-gradient(#0c1c2b,#2e5a75)', clock: 'linear-gradient(120deg,#1b1b22,#3b3b48)', photos: 'linear-gradient(120deg,#3c2540,#7a4a63)' };
@@ -130,7 +130,7 @@ function drawWho() { $('#who').replaceChildren(...[...people.values()].filter(p 
 // ---------- opening things ----------
 function valid(it) { // items can come from a phone: only accept what we understand
   if (!it || typeof it !== 'object') return null;
-  const known = typeof it.id === 'string' && (find(it.id) || sites.find(m => m.id === it.id) || mine.find(m => m.id === it.id));
+  const known = typeof it.id === 'string' && (it.id === ADDSITE.id && ADDSITE || find(it.id) || sites.find(m => m.id === it.id) || mine.find(m => m.id === it.id));
   if (known) return known;
   const s = (v, n = 200) => (typeof v === 'string' ? v.slice(0, n) : undefined);
   const out = { id: s(it.id, 1200), k: s(it.k, 10), t: s(it.t, 120) || 'Untitled', s: s(it.s, 120), c: /^#[0-9a-f]{6}$/i.test(it.c) ? it.c : '#28415e', art: webURL(it.art) || undefined };
@@ -195,6 +195,7 @@ const answers = (u, ms) => Promise.race([fetch(u, { mode: 'no-cors', cache: 'no-
 const reach = async url => await answers(url, 6000) || answers(new URL('../sw.js?' + Date.now(), location.href), 5000); // a site may refuse the question itself
 async function launch(item) {
   if (item.connect) { const p = people.get(presser)?.here ? presser : [...people.values()].find(x => x.here)?.id; if (p) link.send(p, { t: 'connect' }); return toast('Connect Spotify on your phone', '#1db954'); }
+  if (item.add) return askSite();
   if (item.go) { goHome(); const r = rows.findIndex(x => x.id === item.go); if (r >= 0) focus(r, 0); return; }
   const el = $('#launch'), url = webURL(item.url); if (!url) return;
   if (layer === 'stage') goHome();
@@ -216,6 +217,26 @@ async function launch(item) {
   try { sessionStorage.setItem('couch.on', 1); } catch {}
   const shown = Date.now(); if (!await ready()) return; await new Promise(r => setTimeout(r, Math.max(0, 2000 - (Date.now() - shown)))); if (launch.turn !== turn || over !== 'launch') return;
   link.all({ t: '$move' }); setTimeout(() => { location.href = url; }, 200);
+}
+// Typed here on a computer's keyboard, or on the phone that picked it.
+function askSite() {
+  if (performance.now() - heardAt < 1500 && people.get(presser)?.here) link.send(presser, { t: 'addsite' });
+  if (layer === 'stage') goHome();
+  const el = $('#launch'), url = h('input', { placeholder: 'example.com', 'aria-label': 'Address', autocomplete: 'off', autocapitalize: 'off' }), name = h('input', { placeholder: 'Name, if you like', 'aria-label': 'Name', autocomplete: 'off', maxLength: 30 }), bad = h('p.bad', { role: 'alert' }), close = () => { closeOver(); push(); };
+  over = 'site'; el.dataset.hand = ''; el.hidden = false; el.style.setProperty('--c', ADDSITE.c);
+  el.replaceChildren(h('button.x', { 'aria-label': 'Close', onclick: close }, icon('x', 24)), h('h1', {}, 'Add a website'), h('p', {}, 'Type the address here or on your phone.'), h('form', { onsubmit: e => { e.preventDefault(); const w = website(url.value, name.value); if (!w) return void (bad.textContent = 'That is not a website address. Try something like example.com'); putSite({ url: w.url, name: w.t }, t => toast(t[0].toUpperCase() + t.slice(1))); close(); } }, url, name, h('button.go', {}, 'Add to Apps')), bad);
+  url.focus({ preventScroll: true }); push();
+}
+function putSite(m, say) {
+  const i = sites.findIndex(x => x.id === m.was); let it = null;
+  if (m.gone) { if (i >= 0) say(`removed ${sites.splice(i, 1)[0].t}`); }
+  else {
+    it = website(m.url, m.name); if (!it) return;
+    if (i >= 0) sites[i] = it; else if (sites.length < 40 || sites.some(x => x.id === it.id)) sites.push(it); else return toast('That is the most websites Apps can hold', '#ff5d5d');
+    const n = sites.indexOf(it); for (let j = sites.length; j--;) if (j !== n && sites[j].id === it.id) sites.splice(j, 1); // the same address twice: keep the newest
+    say(i >= 0 ? `changed ${it.t}` : `added ${it.t} to Apps`);
+  }
+  store.set('sites', sites); if (over === 'site') closeOver(); if (layer === 'home') { drawRows(); if (it && i < 0) focus(0, rows[0].items.indexOf(it), true); } tellScreens(); sendMine(); push();
 }
 function showPair() {
   over = 'pair';
@@ -257,7 +278,7 @@ function float(e) {
 function state() {
   const d = deck.item && now;
   return {
-    t: 'state', layer: over || layer, sleep: sleepAt, saver: settings.saver, city: settings.city, key: settings.ytKey,
+    t: 'state', ver: VERSION, layer: over || layer, sleep: sleepAt, saver: settings.saver, city: settings.city, key: settings.ytKey,
     now: now && { id: now.id, k: now.k, t: d ? deck.title : now.t, s: now.s, c: now.c, playing: d ? deck.playing : true, pos: d ? deck.pos : 0, dur: d ? deck.dur : 0 },
     sound, spot, own: deck.own && !!deck.item && !deck.local || undefined, tvName: device(), screens: [...screens.values()].map(({ id, name }) => ({ id, name })), addon: addonNews() || undefined, helper: !!helper() || store.get('mark', '') === code, mark: !helper() && store.get('mark', '') === code || undefined, item: over === 'launch' ? $('#launch h1')?.textContent : undefined, hand: over === 'launch' && !!$('#launch').dataset.hand || undefined,
     canFull: canPress() || undefined, muted: deck.muted, vol: deck.vol, volNote: deck.volNote || undefined, tap: deck.tapping || undefined,
@@ -370,6 +391,7 @@ const film = () => { const cv = $('#cv'); try { return (film.s ||= cv.captureStr
 const link = MIRROR ? mirrorLink() : new TvLink(code, {
   film,
   hello(p, m) {
+    if (m.ver > VERSION && layer === 'home' && !over) catchUp();
     if (m.screen) {
       const isNew = !screens.has(p.id); screens.set(p.id, { id: p.id, name: String(m.name || 'Screen').slice(0, 14) });
       if (isNew) toast(`${m.name || 'Screen'} is mirroring`, '#4da3ff'); if (over === 'pair') closeOver();
@@ -387,9 +409,10 @@ const link = MIRROR ? mirrorLink() : new TvLink(code, {
   leave(p) { if (screens.delete(p.id)) return pushSoon(); const who = people.get(p.id); if (who) { who.here = false; drawWho(); host.left(who); pushSoon(); } },
   message(p, m) { const who = people.get(p.id) || (screens.has(p.id) && ['key', 'play', 'spk'].includes(m.t) && { ...screens.get(p.id), color: '#4da3ff' }); if (who) try { hear(who, m); } catch (e) { console.error(e); } },
 });
+let heardAt = -1e9;
 function hear(who, m) {
   const say = text => toast(`${who.name} ${text}`, who.color);
-  wakeUp(); if (people.has(who.id)) presser = who.id;
+  wakeUp(); if (people.has(who.id)) { presser = who.id; heardAt = performance.now(); }
   switch (m.t) {
     case 'spot': {
       if (!m.on) { if (!spots.delete(who.id)) return; if (spot === who.id) { if (deck.own) goHome(); useSpot([...spots.keys()].find(id => people.get(id)?.here) || null); } }
@@ -413,17 +436,7 @@ function hear(who, m) {
     case 'queue': { const it = valid(m.item); if (!it || ['app', 'game', 'scene'].includes(it.k)) return; if (!now) return open(it); if (queue.length < 50) queue.push(it); say(`added ${it.t}`); return push(); }
     case 'unqueue': queue = queue.filter((q, i) => !(i === m.i && q.id === m.id)); return push();
     case 'save': { const it = valid(m.item); if (!it) return; const i = mine.findIndex(x => x.id === it.id); i < 0 ? mine.unshift(it) : mine.splice(i, 1); mine.length = Math.min(mine.length, 200); store.set('mine', mine); say(i < 0 ? `saved ${it.t}` : `removed ${it.t}`); if (layer === 'home') drawRows(); return sendMine(); }
-    case 'site': {
-      const i = sites.findIndex(x => x.id === m.was);
-      if (m.gone) { if (i >= 0) say(`removed ${sites.splice(i, 1)[0].t}`); }
-      else {
-        const it = website(m.url, m.name); if (!it) return;
-        if (i >= 0) sites[i] = it; else if (sites.length < 40 || sites.some(x => x.id === it.id)) sites.push(it); else return toast('That is the most websites Apps can hold', '#ff5d5d');
-        const at = sites.indexOf(it); for (let j = sites.length; j--;) if (j !== at && sites[j].id === it.id) sites.splice(j, 1); // the same address twice: keep the newest
-        say(i >= 0 ? `changed ${it.t}` : `added ${it.t} to Apps`);
-      }
-      store.set('sites', sites); if (layer === 'home') drawRows(); tellScreens(); return sendMine();
-    }
+    case 'site': return putSite(m, say);
     case 'm3u': return addList(webURL(m.url), say);
     case 'cmd': return command(m, say);
     case 'set': return set(m.k, m.v, say);
@@ -484,7 +497,7 @@ function photo(m, say, who) {
 function key(k, who) {
   if (MIRROR) return link.send({ t: 'key', k });
   if (k === 'home') return goHome();
-  if (over) { if (k === 'back' || k === 'ok') { closeOver(); push(); } return; }
+  if (over) { if (k === 'back' || k === 'ok' && over !== 'site') { closeOver(); push(); } return; }
   if (layer === 'home') {
     const { r, c } = at;
     if (k === 'left' || k === 'right') focus(r, c + (k === 'left' ? -1 : 1));
@@ -501,7 +514,7 @@ function key(k, who) {
   else if (k === 'up' || k === 'down') command({ c: 'vol', v: k === 'up' ? 5 : -5 });
 }
 const KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', ' ': 'ok', Escape: 'back', Backspace: 'back' };
-addEventListener('keydown', e => { const k = KEYS[e.key]; if (!k || $('#power')) return; e.preventDefault(); wakeUp(); key(k, { id: 'tv', name: 'TV' }); });
+addEventListener('keydown', e => { const k = KEYS[e.key]; if (e.target.tagName === 'INPUT' && e.key !== 'Escape' || e.key === 'Enter' && e.target.closest?.('form')) return; if (!k || $('#power')) return; e.preventDefault(); wakeUp(); key(k, { id: 'tv', name: 'TV' }); });
 $('#ver').textContent = 'v' + VERSION;
 $('#leave').append(icon('home', 24)); $('#leave').onclick = goHome;
 $('#stage').addEventListener('click', e => { if (e.target.id !== 'leave') { wakeUp(); osd(); if (deck.tapping && deck.el) { deck.tapping = false; $('#tapnote').hidden = true; deck.play(); } } });

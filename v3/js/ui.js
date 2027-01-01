@@ -58,7 +58,7 @@ export function drawQR(QR, text) {
   for (const [k, v] of [['viewBox', `0 0 ${n} ${n}`], ['class', 'qr'], ['shape-rendering', 'crispEdges'], ['role', 'img'], ['aria-label', 'Code to connect a phone']]) s.setAttribute(k, v);
   p.setAttribute('d', d); s.append(p); return s;
 }
-export const VERSION = 32;
+export const VERSION = 33;
 export const ADDON = '1.8.0'; // the newest Chrome add-on, see helper/build.mjs
 export const addonNews = () => { const d = document.documentElement.dataset; return d.couchOld ? 'twice' : d.couchFull && d.couchVersion !== ADDON ? 'old' : ''; };
 // Keep up with new releases: look on opening, when the page comes back into view, and now and then while idle.
@@ -67,6 +67,9 @@ export function keepUp(idle = () => true) {
   navigator.serviceWorker.addEventListener('message', e => e.data === 'reload' && location.reload());
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { const look = () => document.visibilityState === 'visible' && idle() && r.update().catch(() => {}); document.addEventListener('visibilitychange', look); setInterval(look, 3e5); }).catch(() => {});
 }
+// The other side runs a newer Couch: fetch it now. The service worker reloads this page once it has everything.
+let asked = -1e9;
+export function catchUp() { if (performance.now() - asked < 20000) return false; asked = performance.now(); navigator.serviceWorker?.getRegistration().then(r => r?.update()).catch(() => {}); return true; }
 export const store = {
   get(k, d) { try { const v = localStorage.getItem('couch.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('couch.' + k, JSON.stringify(v)); } catch {} },

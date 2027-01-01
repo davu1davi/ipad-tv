@@ -141,6 +141,8 @@ export function website(text, name) {
   const host = u.hostname.replace(/^www\./, ''), l = host.split('.'), word = (l.length > 2 && l.at(-1).length === 2 && l.at(-2).length <= 3 ? l.at(-3) : l.at(-2)) || host;
   return { id: 'site:' + u.href, k: 'app', url: u.href, t: String(name || '').trim().slice(0, 30) || word[0].toUpperCase() + word.slice(1), s: host, c: TINTS[[...host].reduce((n, x) => n + x.charCodeAt(0), 0) % TINTS.length] };
 }
+export const ADDSITE = { id: 'site:add', k: 'app', t: 'Add a website', s: 'Put any website in Apps', c: '#4a5a78', add: true };
+export const withSites = (items, sites, add) => [...items.slice(0, 3), ...sites, ...(add ? [ADDSITE] : []), ...items.slice(3)]; // right after the three big ones, where they get seen
 // The sites where a phone can take over. Must match HOSTS in helper/helper.src.js; build.mjs checks it.
 export const DRIVEN = ['netflix.com', 'youtube.com', 'spotify.com', 'disneyplus.com', 'hulu.com', 'primevideo.com', 'hbomax.com', 'max.com', 'peacocktv.com', 'paramountplus.com', 'tubitv.com', 'espn.com', 'crunchyroll.com', 'twitch.tv', 'tiktok.com'];
 export const driven = url => { const u = new URL(url), d = u.hostname; return u.protocol === 'https:' && (DRIVEN.some(x => d === x || d.endsWith('.' + x)) || d === 'tv.apple.com' || d === 'www.amazon.com' && u.pathname.startsWith('/gp/video/')) || d === 'localhost' && location.hostname === 'localhost'; };
