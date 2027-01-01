@@ -386,23 +386,31 @@ async function onSite() {
   const place = () => { if (!at?.isConnected) return ring.classList.remove('on'); const r = box(at); ring.style.transform = `translate(${r.l - 3}px,${r.t - 3}px)`; ring.style.width = r.w + 6 + 'px'; ring.style.height = r.h + 6 + 'px'; ring.classList.add('on'); };
   const follow = () => { cancelAnimationFrame(ringLoop); const end = performance.now() + 900, go = () => { place(); if (performance.now() < end) ringLoop = requestAnimationFrame(go); }; go(); };
   const mouse = (el, type, C = MouseEvent) => { const r = box(el); el.dispatchEvent(new C(type, { bubbles: true, cancelable: true, composed: true, clientX: r.x, clientY: r.y, pointerId: 1, isPrimary: true })); };
+  let looking = 0;
   function choose(el) {
     if (at?.isConnected) { mouse(at, 'mouseout'); mouse(at, 'mouseleave'); }
     at = el; el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' }); const quietly = calm && !browse;
     try { if (!/^(INPUT|TEXTAREA)$/.test(el.tagName)) el.focus({ preventScroll: true }); } catch {}
     if (!quietly) { mouse(el, 'pointerover', PointerEvent); mouse(el, 'mouseover'); mouse(el, 'mousemove'); } follow();
+    clearTimeout(looking); looking = setTimeout(() => { // a turned row can hide the title we went back to: take the nearest one in sight
+      if (gone || turning || at !== el || !el.isConnected) return; const a = box(el); if (!a.w || a.x > 0 && a.x < innerWidth) return;
+      const near = choices().filter(e => { const b = box(e); return e !== el && b.x > 0 && b.x < innerWidth && Math.abs(b.y - a.y) < a.h * .6; }).sort((p, q) => Math.abs(box(p).x - a.x) - Math.abs(box(q).x - a.x))[0];
+      if (near) choose(near);
+    }, 700);
   }
   // Rows on Netflix and Prime turn like pages. Press their own arrow, then carry on from the title that comes into view.
   let turning = false;
   function turn(dir, target) {
     let row = at, arrow; for (let i = 0; i < 12 && row && !arrow; i++) { row = row.parentElement; if (!row || row === document.body || box(row).h > innerHeight * .9) return false; arrow = [...row.querySelectorAll(HOP[dir])].find(a => a !== at && !a.disabled && a.getAttribute('aria-disabled') !== 'true' && a.dataset.disabled !== 'true'); }
     if (!arrow) return false;
-    const y = box(at).y, h = box(at).h, from = at, href = target?.getAttribute('href'); turning = true; arrow.click();
+    const y0 = box(at).y, h = box(at).h, from = at, href = target?.getAttribute('href'); turning = true; arrow.click();
     setTimeout(() => {
       turning = false;
+      // The page may have been scrolling when the key came, so look where the row is now, not where it was.
+      const still = e => e?.isConnected && box(e).h, y = still(from) ? box(from).y : still(row) ? box(row).y : y0;
       const near = choices().filter(el => { const b = box(el); return Math.abs(b.y - y) < h * .6 && b.l >= -4 && b.l + b.w <= innerWidth + 4; }).sort((a, b) => box(a).l - box(b).l);
       const el = near.find(e => href && e.getAttribute('href') === href) || (from.isConnected && near.includes(from) ? near[near.indexOf(from) + (dir === 'right' ? 1 : -1)] : dir === 'right' ? near[0] : near.at(-1));
-      if (el && el !== from) choose(el); else if (target?.isConnected) choose(target);
+      if (el && el !== from) choose(el); else if (target?.isConnected) choose(target); else if (!still(from) || box(from).l + box(from).w < 0 || box(from).l > innerWidth) { at = null; ring.classList.remove('on'); } // never leave the choice out of sight
     }, 850);
     return true;
   }
@@ -428,6 +436,7 @@ async function onSite() {
       const b = box(el), along = (flat ? b.x - a.x : b.y - a.y) * sign; if (along < 6) continue;
       // gap across the direction of travel: zero when the two overlap
       const cross = flat ? Math.max(0, Math.max(a.t, b.t) - Math.min(a.t + a.h, b.t + b.h)) : Math.max(0, Math.max(a.l, b.l) - Math.min(a.l + a.w, b.l + b.w));
+      if (flat && cross > 0 && (b.x < 0 || b.x > innerWidth)) continue; // another row's titles, turned out of sight
       const off = flat ? Math.abs(b.y - a.y) : Math.abs(b.l - a.l), n = along + cross * (flat ? 9 : 4) + off * (flat ? .3 : .15);
       if (flat ? cross > Math.min(a.h, b.h) * .8 : along < a.h * .4 && cross > 0) continue; // beside it is not below it
       ways.push([n, el]);
