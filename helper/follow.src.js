@@ -25,6 +25,13 @@ function onFollow() {
   });
   let base = [], jumped = false, flip = 0, settle = true, lead = 1.6, skipAt = 0, easing = 0, easeTo = 0, was = 0, stubborn = 0; // lead: how long a skip takes to load here
   // Netflix keeps its own clock. Should the video on this iPad count from somewhere else, go by Netflix's.
+  // Paused, started or skipped by hand on this iPad? Then the main screen does the same, instead of us undoing it.
+  let ours = 0, touched = 0; const byHand = () => Date.now() - ours > 900 && Date.now() - touched < 1500; addEventListener('pointerup', e => { if (e.isTrusted) touched = Date.now(); }, true);
+  for (const e of ['play', 'pause', 'seeked']) document.addEventListener(e, x => {
+    if (gone || !w || x.target !== video() || !byHand()) return; const v = x.target;
+    if (e === 'seeked') { if (Math.abs(spot(v) - target()) > 2.5) { link.send({ t: 'cmd', c: 'seek', v: Math.round(spot(v) * 10) / 10 }); hold = Date.now() + 1800; } }
+    else if (w.playing === (e === 'pause')) { link.send({ t: 'cmd', c: 'toggle' }); hold = Date.now() + 1200; flip = Date.now() + 1000; }
+  }, true);
   let skew = 0, skewAt = 0; const spot = v => { if (Date.now() - skewAt > 1000 && !v.seeking && v.readyState > 2) { skewAt = Date.now(); try { const k = player().getCurrentTime() / 1000 - v.currentTime; skew = Math.abs(k) > 1.2 ? k : 0; } catch { skew = 0; } } return v.currentTime + skew; };
   const clock = () => Date.now() + (link.offset || 0), mid = a => [...a].sort((x, y) => x - y)[a.length >> 1], target = () => w.playing && base.length ? mid(base) + clock() / 1000 : w.pos;
   const video = () => [...document.querySelectorAll('video')].filter(v => v.duration > 0).sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
@@ -37,6 +44,7 @@ function onFollow() {
   } catch { return null; } };
   let way = 0, from = null; // ways to skip, best first; when one turns out to do nothing we go on to the next
   const skip = (v, by) => {
+    ours = Date.now();
     from = { at: Date.now(), t: v.currentTime, by };
     const p = way === 0 && player(); if (way === 0 && !p) way = 1;
     if (way === 0) try { return p.seek(Math.max(0, Math.min(p.getDuration() - 1000, p.getCurrentTime() + by * 1000))); } catch { way = 1; }
@@ -61,12 +69,12 @@ function onFollow() {
     if (jumped) { jumped = false; if (Math.abs(spot(v) - target()) > 1 && way === 0) return leap(w.playing ? target() + lead : w.pos); calmly(); }
     if (!w.playing) { // a hiccup over there is not a pause yet
       if (now - flip < 250 || now < hold) return; calmly(); settle = true;
-      if (!v.paused) { v.pause(); hold = now + 300; } else if (ready && way === 0 && Math.abs(spot(v) - w.pos) > 1.5) { hold = now + 2000; leap(w.pos); }
+      if (!v.paused) { ours = now; v.pause(); hold = now + 300; } else if (ready && way === 0 && Math.abs(spot(v) - w.pos) > 1.5) { hold = now + 2000; leap(w.pos); }
       return;
     }
     if (told !== 'on') { told = 'on'; say('In step with the main screen, sound comes from there' + (tapped ? '' : '. Tap once for full screen'), 5000); }
     if (now < hold) return;
-    if (!ready) { if (skipAt && now - skipAt > 8000) skipAt = 0; if (v.paused && !skipAt) { hold = now + 900; v.play().catch(() => say('Tap the screen once to start', 6000)); } return; }
+    if (!ready) { if (skipAt && now - skipAt > 8000) skipAt = 0; if (v.paused && !skipAt) { hold = now + 900; (ours = Date.now(), v.play()).catch(() => say('Tap the screen once to start', 6000)); } return; }
     const d = spot(v) - target(); // above zero: we are ahead
     if (skipAt) { // it has loaded: learn how long that took, for the next skip
       if (now - skipAt < 12000 && Math.abs(d) < 8) lead = Math.max(.5, Math.min(5, d < 0 ? lead - d + .25 : lead - Math.max(0, d - .5) * .5)); skipAt = 0;
@@ -75,9 +83,9 @@ function onFollow() {
     if (v.paused) { // ahead: wait on a still picture for the main screen to come along, then go exactly then
       if (d > 5 || d < -3 && way === 0) return leap(target() + lead);
       hold = now + Math.max(0, d) * 1000 + 350; settle = false; off = [];
-      setTimeout(() => { if (!gone && w.playing && v.paused) v.play().catch(() => say('Tap the screen once to start', 6000)); }, Math.max(0, d * 1000 - 40)); return;
+      setTimeout(() => { if (!gone && w.playing && v.paused) (ours = Date.now(), v.play()).catch(() => say('Tap the screen once to start', 6000)); }, Math.max(0, d * 1000 - 40)); return;
     }
-    if (settle) { settle = false; if (way === 0 && d > .25 && d < 5) { v.pause(); hold = now + 60; return; } }
+    if (settle) { settle = false; if (way === 0 && d > .25 && d < 5) { ours = now; v.pause(); hold = now + 60; return; } }
     if (easing) { if (now < easing && (way || Math.abs(d) < 3.5)) return; calmly(); hold = now + 250; return; }
     off.push(d); if (off.length > 5) off.shift(); if (off.length < 5) return;
     const m = mid(off), big = Math.abs(m);

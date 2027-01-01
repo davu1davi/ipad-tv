@@ -18,6 +18,11 @@ const BROKERS = (local && params.get('broker')?.split(',')) || [
 ];
 const RELAY_ONLY = local && params.has('relay');
 const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
+// Video starts at full sharpness instead of working its way up: these screens are next to each other.
+const swift = d => { if (!d?.sdp) return d; const all = d.sdp.split('\r\n'), at = all.findIndex(l => l.startsWith('m=video')); if (at < 0) return d; const out = all.slice(0, at), ids = all.slice(at).map(l => /^a=rtpmap:(\d+) (VP8|VP9|H264|AV1)\//.exec(l)?.[1]).filter(Boolean), had = new Set();
+  for (const l of all.slice(at)) { const f = /^a=fmtp:(\d+) /.exec(l)?.[1]; if (ids.includes(f)) { had.add(f); out.push(l + ';x-google-start-bitrate=3000;x-google-min-bitrate=800'); } else out.push(l); }
+  for (const id of ids) if (!had.has(id)) out.splice(out.findIndex(l => l.startsWith(`a=rtpmap:${id} `)) + 1, 0, `a=fmtp:${id} x-google-start-bitrate=3000;x-google-min-bitrate=800`);
+  return { type: d.type, sdp: out.join('\r\n') }; };
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 const now = () => Date.now();
@@ -174,7 +179,7 @@ class TvLink extends Link {
   onWake() { this.moved = 0; for (const p of this.peers.values()) p.last = Date.now(); this.relay('all', { t: '$up' }); }
   receive(from, m, direct) {
     // This page said it is leaving. If it still answered, a phone would take it for the next page and its presses would be lost.
-    if (now() - (this.moved || -1e9) < 6000) return;
+    if (now() - (this.moved || -1e9) < 6000) { if (m.t === 'key' && (m.k === 'home' || m.k === 'back') && this.on.late?.()) { this.moved = 0; this.relay('all', { t: '$up' }); } return; } // Home still calls it off
     let p = this.peers.get(from);
     if (m.t === '$hi') {
       const isNew = !p;
@@ -195,7 +200,7 @@ class TvLink extends Link {
     if (m.t === '$ping') { p.direct = direct; this.send(from, { t: '$pong', n: m.n, w: Date.now() }); return; }
     if (m.t === '$bye') return this.drop(from);
     if (m.t === '$rtc') return this.offer(p);
-    if (m.t === '$sdp') { if (m.n === p.n) p.pc?.setRemoteDescription(m.d).then(() => { p.ready = true; p.ice.splice(0).forEach(c => p.pc.addIceCandidate(c).catch(() => {})); }).catch(() => {}); return; }
+    if (m.t === '$sdp') { if (m.n === p.n) p.pc?.setRemoteDescription(p.screen ? swift(m.d) : m.d).then(() => { p.ready = true; p.ice.splice(0).forEach(c => p.pc.addIceCandidate(c).catch(() => {})); }).catch(() => {}); return; }
     if (m.t === '$ice') { if (m.n === p.n) p.ready ? p.pc.addIceCandidate(m.c).catch(() => {}) : p.ice.push(m.c); return; }
     if (m.t[0] === '$') return;
     if (m.q) { if (m.q <= (p.q || 0)) return; p.q = m.q; }
@@ -343,6 +348,13 @@ function onFollow() {
   });
   let base = [], jumped = false, flip = 0, settle = true, lead = 1.6, skipAt = 0, easing = 0, easeTo = 0, was = 0, stubborn = 0; // lead: how long a skip takes to load here
   // Netflix keeps its own clock. Should the video on this iPad count from somewhere else, go by Netflix's.
+  // Paused, started or skipped by hand on this iPad? Then the main screen does the same, instead of us undoing it.
+  let ours = 0, touched = 0; const byHand = () => Date.now() - ours > 900 && Date.now() - touched < 1500; addEventListener('pointerup', e => { if (e.isTrusted) touched = Date.now(); }, true);
+  for (const e of ['play', 'pause', 'seeked']) document.addEventListener(e, x => {
+    if (gone || !w || x.target !== video() || !byHand()) return; const v = x.target;
+    if (e === 'seeked') { if (Math.abs(spot(v) - target()) > 2.5) { link.send({ t: 'cmd', c: 'seek', v: Math.round(spot(v) * 10) / 10 }); hold = Date.now() + 1800; } }
+    else if (w.playing === (e === 'pause')) { link.send({ t: 'cmd', c: 'toggle' }); hold = Date.now() + 1200; flip = Date.now() + 1000; }
+  }, true);
   let skew = 0, skewAt = 0; const spot = v => { if (Date.now() - skewAt > 1000 && !v.seeking && v.readyState > 2) { skewAt = Date.now(); try { const k = player().getCurrentTime() / 1000 - v.currentTime; skew = Math.abs(k) > 1.2 ? k : 0; } catch { skew = 0; } } return v.currentTime + skew; };
   const clock = () => Date.now() + (link.offset || 0), mid = a => [...a].sort((x, y) => x - y)[a.length >> 1], target = () => w.playing && base.length ? mid(base) + clock() / 1000 : w.pos;
   const video = () => [...document.querySelectorAll('video')].filter(v => v.duration > 0).sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
@@ -355,6 +367,7 @@ function onFollow() {
   } catch { return null; } };
   let way = 0, from = null; // ways to skip, best first; when one turns out to do nothing we go on to the next
   const skip = (v, by) => {
+    ours = Date.now();
     from = { at: Date.now(), t: v.currentTime, by };
     const p = way === 0 && player(); if (way === 0 && !p) way = 1;
     if (way === 0) try { return p.seek(Math.max(0, Math.min(p.getDuration() - 1000, p.getCurrentTime() + by * 1000))); } catch { way = 1; }
@@ -379,12 +392,12 @@ function onFollow() {
     if (jumped) { jumped = false; if (Math.abs(spot(v) - target()) > 1 && way === 0) return leap(w.playing ? target() + lead : w.pos); calmly(); }
     if (!w.playing) { // a hiccup over there is not a pause yet
       if (now - flip < 250 || now < hold) return; calmly(); settle = true;
-      if (!v.paused) { v.pause(); hold = now + 300; } else if (ready && way === 0 && Math.abs(spot(v) - w.pos) > 1.5) { hold = now + 2000; leap(w.pos); }
+      if (!v.paused) { ours = now; v.pause(); hold = now + 300; } else if (ready && way === 0 && Math.abs(spot(v) - w.pos) > 1.5) { hold = now + 2000; leap(w.pos); }
       return;
     }
     if (told !== 'on') { told = 'on'; say('In step with the main screen, sound comes from there' + (tapped ? '' : '. Tap once for full screen'), 5000); }
     if (now < hold) return;
-    if (!ready) { if (skipAt && now - skipAt > 8000) skipAt = 0; if (v.paused && !skipAt) { hold = now + 900; v.play().catch(() => say('Tap the screen once to start', 6000)); } return; }
+    if (!ready) { if (skipAt && now - skipAt > 8000) skipAt = 0; if (v.paused && !skipAt) { hold = now + 900; (ours = Date.now(), v.play()).catch(() => say('Tap the screen once to start', 6000)); } return; }
     const d = spot(v) - target(); // above zero: we are ahead
     if (skipAt) { // it has loaded: learn how long that took, for the next skip
       if (now - skipAt < 12000 && Math.abs(d) < 8) lead = Math.max(.5, Math.min(5, d < 0 ? lead - d + .25 : lead - Math.max(0, d - .5) * .5)); skipAt = 0;
@@ -393,9 +406,9 @@ function onFollow() {
     if (v.paused) { // ahead: wait on a still picture for the main screen to come along, then go exactly then
       if (d > 5 || d < -3 && way === 0) return leap(target() + lead);
       hold = now + Math.max(0, d) * 1000 + 350; settle = false; off = [];
-      setTimeout(() => { if (!gone && w.playing && v.paused) v.play().catch(() => say('Tap the screen once to start', 6000)); }, Math.max(0, d * 1000 - 40)); return;
+      setTimeout(() => { if (!gone && w.playing && v.paused) (ours = Date.now(), v.play()).catch(() => say('Tap the screen once to start', 6000)); }, Math.max(0, d * 1000 - 40)); return;
     }
-    if (settle) { settle = false; if (way === 0 && d > .25 && d < 5) { v.pause(); hold = now + 60; return; } }
+    if (settle) { settle = false; if (way === 0 && d > .25 && d < 5) { ours = now; v.pause(); hold = now + 60; return; } }
     if (easing) { if (now < easing && (way || Math.abs(d) < 3.5)) return; calmly(); hold = now + 250; return; }
     off.push(d); if (off.length > 5) off.shift(); if (off.length < 5) return;
     const m = mid(off), big = Math.abs(m);
@@ -485,10 +498,11 @@ function onCouch() {
     if (EXT) await chrome.runtime.sendMessage({ site: 1 }).catch(() => {}); // the add-on may now work in this tab, and in no other
     full(); location.href = d.url;
   });
-  if (EXT) chrome.runtime.sendMessage({ home: 1 }).catch(() => {});
+  if (EXT) { const stay = () => chrome.runtime.sendMessage({ home: 1 }).catch(() => {}); stay(); addEventListener('couch-stay', stay); }
   const ready = async () => {
     const s = await load(); if (!s) return;
     await save(null);
+    if (s.failed) { root.dataset.couchFailed = String(s.failed).slice(0, 60); dispatchEvent(new Event('couch-failed')); }
     if (s.pending) { root.dataset.couchPending = JSON.stringify(s.pending); dispatchEvent(new Event('couch-pending')); }
   };
   root.dataset.couchReady ? ready() : addEventListener('couch-ready', ready, { once: true });
@@ -512,7 +526,7 @@ class Caster {
     try { const q = s.getParameters(); q.degradationPreference = 'maintain-framerate'; Object.assign(q.encodings[0] ||= {}, { maxBitrate: 4e6, scaleResolutionDownBy: wide }); s.setParameters(q).catch(() => {}); } catch {}
     pc.createOffer().then(d => pc.setLocalDescription(d)).then(() => this.tell({ id, n, d: { type: 'offer', sdp: pc.localDescription.sdp } })).catch(() => this.stop(id));
   }
-  got(id, m) { const x = this.to.get(id); if (!x || m.n !== x.n) return; if (m.d) x.pc.setRemoteDescription(m.d).then(() => { x.ok = true; x.ice.splice(0).forEach(c => x.pc.addIceCandidate(c).catch(() => {})); }).catch(() => {}); else if (m.c) x.ok ? x.pc.addIceCandidate(m.c).catch(() => {}) : x.ice.push(m.c); }
+  got(id, m) { const x = this.to.get(id); if (!x || m.n !== x.n) return; if (m.d) x.pc.setRemoteDescription(swift(m.d)).then(() => { x.ok = true; x.ice.splice(0).forEach(c => x.pc.addIceCandidate(c).catch(() => {})); }).catch(() => {}); else if (m.c) x.ok ? x.pc.addIceCandidate(m.c).catch(() => {}) : x.ice.push(m.c); }
   stop(id) { const x = this.to.get(id); this.to.delete(id); x?.pc.close(); }
   end() { for (const id of [...this.to.keys()]) this.stop(id); }
 }
@@ -563,7 +577,9 @@ function netflixSeek({ by, to }) {
 }
 
 async function onSite() {
-  const s = await load(); if (!s?.code) return; // opened by hand, not from Couch: leave the page alone
+  const s = await load(); // below: Back and then Home pressed quickly can land here on the way home. Finish the trip.
+  if (EXT && s && !s.code && s.home && COUCH.test(s.home) && Date.now() - s.at < 12000 && await chrome.runtime.sendMessage({ mine: 1 }).catch(() => false)) { location.href = s.home; return; }
+  if (!s?.code) return; // opened by hand, not from Couch: leave the page alone
   let mineTab; try { mineTab = sessionStorage.getItem('couch.sid') === s.sid; } catch {}
   if (!mineTab && Date.now() - s.at > (EXT ? 18e5 : 120000)) return;
   try { sessionStorage.setItem('couch.sid', s.sid); } catch {}
@@ -576,7 +592,7 @@ async function onSite() {
   const hostEl = document.createElement('div'); hostEl.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none';
   const ui = hostEl.attachShadow({ mode: 'open' });
   const css = document.createElement('style');
-  css.textContent = '#r{position:fixed;left:0;top:0;border-radius:10px;box-shadow:0 0 0 3px #fff,0 0 0 6px rgba(0,0,0,.55),0 0 34px rgba(255,255,255,.35);opacity:0;transition:transform .14s ease-out,width .14s,height .14s,opacity .2s}#r.on{opacity:1}#p{position:fixed;left:0;top:0;width:26px;height:26px;margin:-3px 0 0 -3px;opacity:0;transition:opacity .25s;filter:drop-shadow(0 1px 3px rgba(0,0,0,.7))}#p.on{opacity:1}#m{position:fixed;left:50%;top:24px;transform:translateX(-50%);padding:11px 20px;border-radius:22px;background:#f4f4f5;color:#09090b;font:550 17px system-ui,sans-serif;opacity:0;transition:opacity .2s;white-space:nowrap}#m.on{opacity:1}.f{position:fixed;bottom:-80px;font-size:60px;animation:f 3.2s ease-out forwards}@keyframes f{70%{opacity:1}to{transform:translateY(-88vh);opacity:0}}';
+  css.textContent = '#r{position:fixed;left:0;top:0;border-radius:10px;box-shadow:0 0 0 3px #fff,0 0 0 6px rgba(0,0,0,.55),0 0 34px rgba(255,255,255,.35);opacity:0;transition:transform .14s ease-out,width .14s,height .14s,opacity .2s}#r.on{opacity:1}#p{position:fixed;left:0;top:0;width:26px;height:26px;margin:-3px 0 0 -3px;opacity:0;transition:opacity .25s,transform .05s linear;filter:drop-shadow(0 1px 3px rgba(0,0,0,.7))}#p.on{opacity:1}#m{position:fixed;left:50%;top:24px;transform:translateX(-50%);padding:11px 20px;border-radius:22px;background:#f4f4f5;color:#09090b;font:550 17px system-ui,sans-serif;opacity:0;transition:opacity .2s;white-space:nowrap}#m.on{opacity:1}.f{position:fixed;bottom:-80px;font-size:60px;animation:f 3.2s ease-out forwards}@keyframes f{70%{opacity:1}to{transform:translateY(-88vh);opacity:0}}';
   const ring = document.createElement('div'); ring.id = 'r'; const msg = document.createElement('div'); msg.id = 'm';
   const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), tip = document.createElementNS(arrow.namespaceURI, 'path'); arrow.id = 'p'; arrow.setAttribute('viewBox', '0 0 24 24'); tip.setAttribute('d', 'M3 3l7 18 2.6-7.4L20 11z'); tip.setAttribute('fill', '#fff'); tip.setAttribute('stroke', '#09090b'); tip.setAttribute('stroke-width', '1.6'); tip.setAttribute('stroke-linejoin', 'round'); arrow.append(tip);
   ui.append(css, ring, msg, arrow); const settleIn = () => { const top = document.fullscreenElement && !/^(IFRAME|VIDEO)$/.test(document.fullscreenElement.tagName) ? document.fullscreenElement : document.body || root; if (!hostEl.isConnected || EXT && hostEl.parentNode !== top) top.append(hostEl); }; settleIn(); if (EXT) setInterval(settleIn, 1000); // some sites rebuild the whole page
@@ -775,6 +791,7 @@ async function onSite() {
     const n = prime ? null : by < 0 ? button(/(rewind|back|skip back).{0,12}10|10.{0,10}(back|rewind)/i) : button(/(forward|ahead).{0,12}10|10.{0,10}forward/i);
     if (n && Math.abs(by) === 10) n.click(); else if (isFinite(v.duration)) v.currentTime = Math.max(0, Math.min(v.duration - 1, v.currentTime + by));
   }
+  if (EXT) addEventListener('beforeunload', e => e.stopImmediatePropagation(), true); // "Leave this site?" would hang there with nobody at the computer to answer
   const wiggle = () => { const v = video(); if (v) for (const el of [v, v.parentElement]) if (el) { mouse(el, 'pointermove', PointerEvent); mouse(el, 'mousemove'); } };
   const toggle = () => { const v = video(); if (!v) return; halted = !v.paused; v.paused ? start(v) : v.pause(); setTimeout(push, 200); };
   const SKIP = /^(skip( (the )?(intro|recap|credits|ads?|opening|song))?|(watch |play )?next( episode)?( in .*| \d+.*)?|(yes,? )?(continue|keep|resume) (watching|playing)|(yes,? )?i.?m (still )?(watching|here)|play next.*)$/i;
@@ -787,7 +804,7 @@ async function onSite() {
     else if (offered) { offered = false; if (watching(video()) && !browse) ring.classList.remove('on'); }
   }, 700);
 
-  async function leave(pending) { if (gone) return; gone = true; clearInterval(timer); link.all({ t: '$move' }); try { sessionStorage.removeItem('couch.sid'); } catch {} await save({ pending, at: Date.now() }); const home = COUCH.test(s.home) ? s.home : 'https://davu1davi.github.io/ipad-tv/v3/index.html?tv'; setTimeout(() => { location.href = home + (MARK ? '#from=' + encodeURIComponent(JSON.stringify(pending || 0)) : ''); }, 80); }
+  async function leave(pending) { if (gone) return; gone = true; clearInterval(timer); link.all({ t: '$move' }); try { sessionStorage.removeItem('couch.sid'); } catch {} const home = COUCH.test(s.home) ? s.home : 'https://davu1davi.github.io/ipad-tv/v3/index.html?tv'; await save({ pending, home, at: Date.now() }); const off = () => { location.href = home + (MARK ? '#from=' + encodeURIComponent(JSON.stringify(pending || 0)) : ''); }; setTimeout(off, 80); setTimeout(off, 3000); }
   function back() {
     if (ANY && document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
     if (browse && watching(video())) { browse = false; at = null; ring.classList.remove('on'); return; }
@@ -874,7 +891,7 @@ async function onSite() {
     leave(p) { here.delete(p.id); screens.delete(p.id); casts.delete(p.id); },
     message(p, m) {
       if (!gone && m.t === 'cast' && screens.has(p.id)) return castTo(p.id, m);
-      if (gone || screens.has(p.id)) return;
+      if (gone) return; stirred(); if (screens.has(p.id) && !/^(key|cmd|mouse)$/.test(m.t)) return; // the second screen can be tapped too
       if (m.t === 'mouse') return EXT && point(m);
       if (m.t === 'key') { arrow.classList.remove('on'); key(m.k); } else if (m.t === 'cmd') command(m); else if (m.t === 'type') type(m); else if (m.t === 'react') react(String(m.e).slice(0, 8));
       else if (m.t === 'play' && m.item) leave(m.item);
@@ -884,13 +901,15 @@ async function onSite() {
   setInterval(() => { const v = video(); if (vol < 100 && v && v !== heard) { heard = v; mixer(v, vol); } if (gone || !here.size) return; const m = state(), sig = JSON.stringify([m.now.t, m.now.playing, m.typing?.ph, m.secret, m.tap, m.now.dur | 0]); if (sig !== last) push(); }, 1000);
   setInterval(() => { if (!gone && here.size) push(); }, 10000);
   // ---------- a touchpad on the phone: works on any page ----------
+  let stirred = () => {}; // something on the page changed: the second screen wants a new picture
   let px = innerWidth / 2, py = innerHeight / 2, hover, rest;
   async function point(m) {
-    clearTimeout(rest); rest = setTimeout(() => arrow.classList.remove('on'), 6000); arrow.classList.add('on'); ring.classList.remove('on'); at = null;
+    if (m.fx != null) { px = Math.max(1, Math.min(innerWidth - 2, m.fx * innerWidth)); py = Math.max(1, Math.min(innerHeight - 2, m.fy * innerHeight)); }
+    stirred(); clearTimeout(rest); rest = setTimeout(() => arrow.classList.remove('on'), 6000); arrow.classList.add('on'); ring.classList.remove('on'); at = null;
     if (m.x || m.y) { const x = +m.x || 0, y = +m.y || 0, k = 1.5 + Math.min(2.2, Math.hypot(x, y) / 14); px = Math.max(1, Math.min(innerWidth - 2, px + x * k)); py = Math.max(1, Math.min(innerHeight - 2, py + y * k)); }
     arrow.style.transform = `translate(${px}px,${py}px)`; const el = document.elementFromPoint(px, py);
     const now = type => el?.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, composed: true, clientX: px, clientY: py }));
-    if (m.s) { let p = el; while (p && p !== document.body && p !== root && !(p.scrollHeight > p.clientHeight + 20 && /auto|scroll/.test(getComputedStyle(p).overflowY))) p = p.parentElement; (!p || p === document.body ? document.scrollingElement || root : p).scrollBy({ top: -m.s * 2.6, behavior: 'instant' }); return; }
+    if (m.s) { let p = el; while (p && p !== document.body && p !== root && !(p.scrollHeight > p.clientHeight + 20 && /auto|scroll/.test(getComputedStyle(p).overflowY))) p = p.parentElement; (!p || p === document.body ? document.scrollingElement || root : p).scrollBy({ top: -m.s * (m.fx != null ? 1 : 2.6), behavior: 'instant' }); return; }
     if (m.tap) {
       halted = false; filled = ''; const a = el?.closest?.('a[target]'); if (a && ANY) a.target = '_self'; chrome.runtime.sendMessage({ press: 1 }).catch(() => {});
       if (await chrome.runtime.sendMessage({ click: [Math.round(px), Math.round(py)] }).catch(() => false) === false && el) { mouse(el, 'mousedown'); mouse(el, 'mouseup'); el.click?.(); }
@@ -900,7 +919,7 @@ async function onSite() {
   }
   // ---------- the second screen sees the page, and the video that plays on it ----------
   // Pages go over as pictures, two a second; a playing video goes over as live video. Copy-protected video is never sent: it is blacked out here first.
-  const PAGE = { page: true, currentSrc: 'page' }, plays = new Set(), cv = document.createElement('canvas'), pen = cv.getContext('2d', { alpha: false }); let reel = null, busy = false, still = '', stillAt = 0;
+  const PAGE = { page: true, currentSrc: 'page' }, plays = new Set(), cv = document.createElement('canvas'), pen = cv.getContext('2d', { alpha: false }); let reel = null, busy = false, still = '', stillAt = 0, shotAt = 0, soon = 0, paging = false;
   const own = EXT && new Caster(m => castFrom(m));
   const secretNow = () => !!document.querySelector('input[type=password]') && [...document.querySelectorAll('input[type=password]')].some(shown) || pin(field());
   const covered = () => { const out = []; for (const v of document.querySelectorAll('video')) if (!SHARE || v.mediaKeys || guarded.has(v)) out.push(box(v)); for (const v of inner.values()) if (v.fresh && v.m.lock && v.frame) out.push(box(v.frame)); return out.filter(r => r.w > 8 && r.h > 8); };
@@ -913,19 +932,27 @@ async function onSite() {
   function castTo(id, m) { const c = casts.get(id); if (!c) return; if (c.v.far) c.v.down({ cast: { ...m, t: undefined, id } }); else own.got(id, m); }
   function castFrom(m, v = null) {
     const c = casts.get(m.id); if (!c || (c.v.far ? c.v : null) !== v) return;
-    if (m.up) c.up = true; else if (m.no || m.lost) { c.up = false; c.again = Date.now() + 1500; if (m.no && m.no !== 'wait') { castNo = m.no; denied = c.src; tellScreens(); } c.src = ''; } else link.send(m.id, { t: 'cast', n: m.n, d: m.d, c: m.c });
+    if (m.up) c.up = true; else if (m.no || m.lost) { c.up = false; c.again = Date.now() + 1500; if (m.no && m.no !== 'wait') { castNo = m.no; denied = c.src; tellScreens(); } c.src = ''; } else link.send(m.id, { t: 'cast', n: m.n, d: m.d, c: m.c, k: c.v === PAGE ? 'page' : 'film' });
   }
   const halt = (id, c) => c?.v && (c.v.far ? c.v.down({ cast: { id, stop: 1 } }) : own.stop(id));
+  let again2 = false; // it changed once more while the picture was being taken
+  if (EXT) {
+    // Chrome allows two pictures a second. So don't spend them while nothing moves, and take one at once when something does.
+    stirred = () => { again2 = true; if (!paging || soon) return; soon = setTimeout(() => { soon = 0; if (paging && again2) snap(); }, Math.max(12, 510 - (performance.now() - shotAt))); };
+    addEventListener('scroll', () => stirred(), { capture: true, passive: true }); for (const e of ['transitionend', 'animationend', 'load']) document.addEventListener(e, () => stirred(), true);
+    new MutationObserver(() => stirred()).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'src', 'hidden', 'open'], characterData: true });
+  }
   async function snap() { // a picture of this tab
-    if (busy || secretNow()) return; busy = true;
+    if (busy) return stirred(); if (secretNow()) return; busy = true; shotAt = performance.now(); again2 = false;
     try {
       const a = covered(), url = await chrome.runtime.sendMessage({ pic: 1 }); if (typeof url !== 'string') return; const img = new Image(); img.src = url; await img.decode();
       const w = Math.min(1280, img.width) & ~1, k = w / innerWidth, hh = Math.round(innerHeight * k) & ~1; if (cv.width !== w || cv.height !== hh) { cv.width = w; cv.height = hh; }
       pen.drawImage(img, 0, 0, w, hh); pen.fillStyle = '#000'; for (const r of [...a, ...covered()]) pen.fillRect(r.l * k - 2, r.t * k - 2, r.w * k + 4, r.h * k + 4);
+      for (const ms of [30, 70, 130, 220, 400]) setTimeout(() => { pen.fillStyle = `rgba(0,0,0,${.002 + ms % 3 * .001})`; pen.fillRect(0, 0, 1, 1); }, ms); // a few more of the same, so it comes through at once and sharp
       if (Date.now() - stillAt < 1000) return; const wait = [...casts].filter(([, c]) => !c.up && (c.v === PAGE || Date.now() - c.at > 4000)); if (!wait.length) return; // no direct way across yet: send a small picture the slow way
       const t = document.createElement('canvas'); t.width = 720; t.height = Math.round(720 * hh / w); t.getContext('2d').drawImage(cv, 0, 0, t.width, t.height); const d = t.toDataURL('image/jpeg', .45); stillAt = Date.now(); if (d === still && wait.every(([, c]) => c.shown)) return; still = d;
-      for (const [id, c] of wait) { c.shown = true; link.send(id, { t: 'shot', d }); }
-    } catch {} finally { busy = false; }
+      for (const [id, c] of wait) { c.shown = true; link.send(id, { t: 'shot', d, k: c.v === PAGE ? 'page' : 'film' }); }
+    } catch {} finally { busy = false; if (again2) { again2 = false; stirred(); } }
   }
   if (EXT) setInterval(() => {
     if (gone) return; for (const id of casts.keys()) if (!screens.has(id)) { halt(id, casts.get(id)); casts.delete(id); } if (!screens.size) return;
@@ -937,7 +964,7 @@ async function onSite() {
       halt(id, c); casts.set(id, { v, src, at: Date.now() });
       if (v === PAGE) { if (!cv.width || cv.width === 300) { cv.width = 1280; cv.height = Math.round(1280 * innerHeight / innerWidth) & ~1; } reel ||= cv.captureStream(); own.start(id, v, reel.getVideoTracks()[0]); } else if (v.far) v.down({ cast: { id, go: 1 } }); else own.start(id, v);
     }
-    if ([...casts.values()].some(c => c.v === PAGE || !c.up && Date.now() - c.at > 4000)) snap();
+    paging = [...casts.values()].some(c => c.v === PAGE || !c.up && Date.now() - c.at > 4000); if (paging && performance.now() - shotAt > (again2 || !shotAt ? 500 : 1600)) snap();
   }, 550);
   if (ANY) chrome.runtime.onMessage.addListener(({ up: m, f }) => {
     if (!m || !f) return; let v = inner.get(f); if (!v) inner.set(f, v = new Inner(f));

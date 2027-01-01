@@ -14,6 +14,11 @@ const BROKERS = (local && params.get('broker')?.split(',')) || [
 ];
 const RELAY_ONLY = local && params.has('relay');
 export const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
+// Video starts at full sharpness instead of working its way up: these screens are next to each other.
+export const swift = d => { if (!d?.sdp) return d; const all = d.sdp.split('\r\n'), at = all.findIndex(l => l.startsWith('m=video')); if (at < 0) return d; const out = all.slice(0, at), ids = all.slice(at).map(l => /^a=rtpmap:(\d+) (VP8|VP9|H264|AV1)\//.exec(l)?.[1]).filter(Boolean), had = new Set();
+  for (const l of all.slice(at)) { const f = /^a=fmtp:(\d+) /.exec(l)?.[1]; if (ids.includes(f)) { had.add(f); out.push(l + ';x-google-start-bitrate=3000;x-google-min-bitrate=800'); } else out.push(l); }
+  for (const id of ids) if (!had.has(id)) out.splice(out.findIndex(l => l.startsWith(`a=rtpmap:${id} `)) + 1, 0, `a=fmtp:${id} x-google-start-bitrate=3000;x-google-min-bitrate=800`);
+  return { type: d.type, sdp: out.join('\r\n') }; };
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 const now = () => Date.now();
@@ -170,7 +175,7 @@ export class TvLink extends Link {
   onWake() { this.moved = 0; for (const p of this.peers.values()) p.last = Date.now(); this.relay('all', { t: '$up' }); }
   receive(from, m, direct) {
     // This page said it is leaving. If it still answered, a phone would take it for the next page and its presses would be lost.
-    if (now() - (this.moved || -1e9) < 6000) return;
+    if (now() - (this.moved || -1e9) < 6000) { if (m.t === 'key' && (m.k === 'home' || m.k === 'back') && this.on.late?.()) { this.moved = 0; this.relay('all', { t: '$up' }); } return; } // Home still calls it off
     let p = this.peers.get(from);
     if (m.t === '$hi') {
       const isNew = !p;
@@ -191,7 +196,7 @@ export class TvLink extends Link {
     if (m.t === '$ping') { p.direct = direct; this.send(from, { t: '$pong', n: m.n, w: Date.now() }); return; }
     if (m.t === '$bye') return this.drop(from);
     if (m.t === '$rtc') return this.offer(p);
-    if (m.t === '$sdp') { if (m.n === p.n) p.pc?.setRemoteDescription(m.d).then(() => { p.ready = true; p.ice.splice(0).forEach(c => p.pc.addIceCandidate(c).catch(() => {})); }).catch(() => {}); return; }
+    if (m.t === '$sdp') { if (m.n === p.n) p.pc?.setRemoteDescription(p.screen ? swift(m.d) : m.d).then(() => { p.ready = true; p.ice.splice(0).forEach(c => p.pc.addIceCandidate(c).catch(() => {})); }).catch(() => {}); return; }
     if (m.t === '$ice') { if (m.n === p.n) p.ready ? p.pc.addIceCandidate(m.c).catch(() => {}) : p.ice.push(m.c); return; }
     if (m.t[0] === '$') return;
     if (m.q) { if (m.q <= (p.q || 0)) return; p.q = m.q; }

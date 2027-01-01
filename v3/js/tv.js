@@ -75,7 +75,7 @@ const SCENE = { outside: 'linear-gradient(#16245c,#80406a 60%,#f0905a)', fire: '
 function tile(item, r, c) {
   const art = item.art && webURL(item.art), shape = item.round ? '.round' : item.square ? '.square' : art ? '.shot' : '';
   const pic = h('span.pic', { style: item.k === 'scene' ? { '--sc': SCENE[item.g] } : {} });
-  if (item.logo) pic.append(mark(item.logo)); else if (item.k === 'game') pic.append(icon(item.g, 58)); else pic.append(h('span.word', {}, item.t));
+  if (item.add) pic.append(h('span.word.more', {}, icon('plus', 30), item.t)); else if (item.logo) pic.append(mark(item.logo)); else if (item.k === 'game') pic.append(icon(item.g, 58)); else pic.append(h('span.word', {}, item.t));
   if (art) pic.append(h('img', { src: art, alt: '', loading: 'lazy', decoding: 'async', onerror: e => e.target.remove() }));
   return h('button.tile.k-' + item.k + shape + (dark(item.c) ? '' : '.lit'), { style: { '--c': item.c }, tabIndex: -1, 'aria-label': item.t, onclick: () => { focus(r, c); open(item); } }, pic, (art || item.k === 'game') && h('span.name', {}, item.t));
 }
@@ -180,7 +180,8 @@ function goHome() {
 }
 function show(l) { layer = l; $('#home').style.visibility = l === 'home' ? '' : 'hidden'; $('#stage').hidden = l !== 'stage'; veil(); }
 let over = null, presser = null; // presser: the phone that pressed a button last
-function closeOver() { over = null; $('#launch').hidden = $('#pair').hidden = true; veil(); }
+let leaving = 0; // a site is loading: Home or Back still calls it off
+function closeOver() { if (leaving) { leaving = 0; launch.turn = null; window.stop(); dispatchEvent(new Event('couch-stay')); } over = null; $('#launch').hidden = $('#pair').hidden = true; veil(); }
 // Netflix and friends refuse to run inside another page. With the Couch helper installed in Safari
 // (helper/couch.user.js) the TV simply goes there, the phone keeps control, and Home comes back.
 // Without it, iPadOS wants a finger to open another app, so we offer one big button.
@@ -194,7 +195,7 @@ let heardOnce = false; const soundOn = () => { if (heardOnce) return; heardOnce 
 async function pressSelf() { dispatchEvent(new Event('couch-touch')); for (let i = 0; i < 24 && !pressed(); i++) await new Promise(r => setTimeout(r, 50)); if (pressed()) soundOn(); }
 // Once we have left for Netflix a dead connection would strand everyone on an error page, so look before leaving.
 const answers = (u, ms) => Promise.race([fetch(u, { mode: 'no-cors', cache: 'no-store', credentials: 'omit' }).then(() => true, () => false), new Promise(r => setTimeout(() => r(false), ms))]);
-const reach = async url => await answers(url, 6000) || answers(new URL('../sw.js?' + Date.now(), location.href), 5000); // a site may refuse the question itself
+const reach = url => new Promise(done => { let left = 2; for (const p of [answers(url, 6000), answers(new URL('../sw.js?' + Date.now(), location.href), 5000)]) p.then(ok => { if (ok) done(true); else if (!--left) done(false); }); }); // whichever answers first: a slow site must not hold us up
 async function launch(item) {
   if (item.connect) { const p = people.get(presser)?.here ? presser : [...people.values()].find(x => x.here)?.id; if (p) link.send(p, { t: 'connect' }); return toast('Connect Spotify on your phone', '#1db954'); }
   if (item.add) return askSite();
@@ -206,7 +207,7 @@ async function launch(item) {
   const ready = async () => { push(); const ok = await reach(url); if (launch.turn !== turn || over !== 'launch') return false; if (!ok) { closeOver(); toast(`No internet right now, so ${item.t} can't open`, '#ff5d5d'); push(); } return ok; };
   const mark = !helper() && store.get('mark', '') === code && !item.nomark, hand = !driven(url) && !mark && !anywhere(url), pc = device() === 'Computer'; // hand: a phone can't take over there
   el.dataset.hand = hand ? 1 : '';
-  if (!item.anyway && pc && !driven(url) && (!canPress() || addonNews())) { // a website without the right add-on: say so, instead of opening something no phone can touch
+  if (!item.anyway && pc && !driven(url) && (!canPress() || addonNews() === 'twice' || !newer(document.documentElement.dataset.couchVersion, '1.10.0'))) { // a website without the right add-on: say so, instead of opening something no phone can touch
     over = 'addon'; el.style.setProperty('--c', '#33333a'); const old = document.documentElement.dataset.couchVersion; push();
     return el.replaceChildren(h('button.x', { 'aria-label': 'Close', onclick: () => { closeOver(); push(); } }, icon('x', 24)), h('h1', {}, old ? 'Update Couch first' : 'Add Couch to Chrome first'), h('p', {}, `${old ? `This computer has add-on ${old}. ` : ''}To control ${item.t} from a phone and see it on the iPad, it needs add-on ${ADDON}. It takes a minute, once.`), h('a.go', { href: 'setup.html' }, 'Show me how'), h('button.alt', { onclick: () => { over = ''; launch({ ...item, anyway: true }); } }, 'Open it without the phone'));
   }
@@ -215,7 +216,7 @@ async function launch(item) {
     if (!await ready()) return;
     link.all({ t: '$move' });
     document.documentElement.dataset.couchGo = JSON.stringify({ code, url, name: item.t, c: item.c, home: location.href.split('#')[0], saver: settings.saver, city: settings.city, key: settings.ytKey, brokers: ['localhost'].includes(location.hostname) ? new URLSearchParams(location.search).get('broker')?.split(',') : undefined, people: [...people.values()].map(({ id, name, color }) => ({ id, name, color })) });
-    setTimeout(() => dispatchEvent(new Event('couch-go')), 250);
+    leaving = Date.now(); setTimeout(() => launch.turn === turn && over === 'launch' && dispatchEvent(new Event('couch-go')), 120);
     return;
   }
   // Same window, no setup. With the Couch bookmark the phone can take over there; without it, touch works and Safari's back arrow returns.
@@ -352,8 +353,8 @@ function mirrorLink() {
       if (m.t === 'sync') { deck.hush(m.sound !== id); follower.set(m); follower.mirror(m); }
       else if (m.t === 'cast') castIn(m);
       else if (m.t === 'shot') stillIn(m);
-      else if (m.t === 'scr') { beside = ''; castOff(); mirrorScreen(m); }
-      else if (m.t === 'state' && m.layer === 'ext') { if (size) fit(); alongside(m); } // its own buttons, at full size
+      else if (m.t === 'scr') { beside = ''; extNow = null; castOff(); mirrorScreen(m); }
+      else if (m.t === 'state' && m.layer === 'ext') { if (size) fit(); extNow = m.now; alongside(m); } // its own buttons, at full size
       else if (m.t === 'lists') { mine.splice(0, mine.length, ...m.mine); sites.splice(0, sites.length, ...(m.sites || [])); recent = m.recent; spotItems = m.spot || []; drawRows(); }
       else if (m.t === 'roll') (m.y != null ? $('#rows') : $('#rows').children[m.r]?.lastChild)?.scrollTo({ [m.y != null ? 'top' : 'left']: m.y ?? m.x, behavior: 'instant' });
       else if (m.t === 'toast') toast(m.text, m.color, m.key);
@@ -372,6 +373,7 @@ let cast = null;
 function castIn(m) {
   const v = $('#cast');
   if (m.off) return castOff();
+  if (m.k) { if (m.k !== kind) hideCtl(); kind = m.k; }
   if (m.d) {
     cast?.pc.close(); const pc = new RTCPeerConnection({ iceServers: ICE }), c = cast = { pc, n: m.n, ice: [], ok: false };
     pc.onicecandidate = e => e.candidate && link.send({ t: 'cast', n: c.n, c: e.candidate.toJSON() });
@@ -380,8 +382,28 @@ function castIn(m) {
     pc.setRemoteDescription(m.d).then(() => { c.ok = true; c.ice.splice(0).forEach(x => pc.addIceCandidate(x).catch(() => {})); return pc.createAnswer(); }).then(d => pc.setLocalDescription(d)).then(() => link.send({ t: 'cast', n: c.n, d: { type: 'answer', sdp: pc.localDescription.sdp } })).catch(() => {});
   } else if (m.c && cast && m.n === cast.n) cast.ok ? cast.pc.addIceCandidate(m.c).catch(() => {}) : cast.ice.push(m.c);
 }
-function stillIn(m) { if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(m.d)) return; $('#still').src = m.d; $('#still').hidden = false; if (cast?.pc.connectionState !== 'connected') $('#cast').hidden = true; }
-function castOff() { $('#offer').hidden = true; cast?.pc.close(); cast = null; $('#still').hidden = true; $('#cast').hidden = true; $('#cast').srcObject = null; }
+// A tap on the picture brings up buttons, on this screen and on a second one.
+let ctlTimer, extNow = null, kind = '';
+const order = m => (MIRROR ? link.send(m) : m.t === 'key' ? key(m.k, { id: 'tv', name: 'TV' }) : command(m));
+function showCtl() {
+  const film = MIRROR && extNow && kind === 'film'; if (!film && (layer !== 'stage' || !deck.item || now?.k === 'game' || now?.k === 'scene')) return hideCtl();
+  const on = film ? extNow.playing : deck.playing, b = (i, label, m) => h('button', { 'aria-label': label, onclick: e => { e.stopPropagation(); order(m); if (m.c === 'toggle') { e.currentTarget.replaceChildren(icon(on ? 'play' : 'pause', 34)); } setTimeout(() => $('#ctl').classList.contains('on') && m.c && showCtl(), 700); if (m.k) hideCtl(); } }, /^[-+]/.test(i) ? i : icon(i, i === 'home' ? 26 : 34));
+  $('#ctl').replaceChildren(b('home', 'Home', { t: 'key', k: 'home' }), b('-10', 'Back 10 seconds', { t: 'cmd', c: 'rel', v: -10 }), b(on ? 'pause' : 'play', 'Play or pause', { t: 'cmd', c: 'toggle' }), b('+30', 'Forward 30 seconds', { t: 'cmd', c: 'rel', v: 30 }));
+  $('#ctl').classList.add('on'); clearTimeout(ctlTimer); ctlTimer = setTimeout(hideCtl, 4000);
+}
+function hideCtl() { clearTimeout(ctlTimer); $('#ctl').classList.remove('on'); }
+// A website's page on a second screen can be touched: tap to press there, slide to scroll.
+if (MIRROR) for (const el of [$('#cast'), $('#still')]) {
+  let from = null, last = 0, sum = 0, flew = 0;
+  const spot = e => { const w = el.videoWidth || el.naturalWidth || 16, hh = el.videoHeight || el.naturalHeight || 10, r = el.getBoundingClientRect(), k = Math.min(r.width / w, r.height / hh); return { fx: (e.clientX - r.left - (r.width - w * k) / 2) / (w * k), fy: (e.clientY - r.top - (r.height - hh * k) / 2) / (hh * k), px: hh * k }; };
+  el.onpointerdown = e => { from = { x: e.clientX, y: e.clientY, at: performance.now() }; last = e.clientY; sum = 0; flew = 0; try { el.setPointerCapture(e.pointerId); } catch {} };
+  const scroll = e => { const s = spot(e); if (sum) link.send({ t: 'mouse', fx: s.fx, fy: s.fy, s: Math.round(sum / s.px * (size?.h || innerHeight)) }); sum = 0; flew = performance.now(); };
+  el.onpointermove = e => { if (!from || kind === 'film') return; if (!from.slid && Math.hypot(e.clientX - from.x, e.clientY - from.y) < 9) return; from.slid = true; sum += e.clientY - last; last = e.clientY; if (performance.now() - flew > 45) scroll(e); };
+  el.onpointerup = e => { if (!from) return; const f = from; from = null; if (f.slid) return scroll(e); if (performance.now() - f.at > 700) return; if (kind === 'film') return $('#ctl').classList.contains('on') ? hideCtl() : showCtl(); const s = spot(e); if (s.fx < 0 || s.fy < 0 || s.fx > 1 || s.fy > 1) return; link.send({ t: 'mouse', fx: s.fx, fy: s.fy, tap: 1 }); const d = h('i.touch', { style: { left: e.clientX + 'px', top: e.clientY + 'px' }, onanimationend: () => d.remove() }); document.body.append(d); };
+  el.onpointercancel = () => (from = null);
+}
+function stillIn(m) { if (m.k) kind = m.k; if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(m.d)) return; $('#still').src = m.d; $('#still').hidden = false; if (cast?.pc.connectionState !== 'connected') $('#cast').hidden = true; }
+function castOff() { hideCtl(); kind = ''; $('#offer').hidden = true; cast?.pc.close(); cast = null; $('#still').hidden = true; $('#cast').hidden = true; $('#cast').srcObject = null; }
 // Netflix can't be mirrored, but this screen can play its own copy, signed in like any other, and the Couch bookmark keeps it level with the main one.
 let beside = '';
 function alongside(m) {
@@ -439,6 +461,7 @@ let photos = []; const incoming = new Map(), shownPhotos = new Set();
 const film = () => { const cv = $('#cv'); try { return (film.s ||= cv.captureStream?.(30)); } catch { return null; } };
 const link = MIRROR ? mirrorLink() : new TvLink(code, {
   film,
+  late: () => leaving ? (closeOver(), push(), true) : false,
   hello(p, m) {
     if (m.ver > VERSION && layer === 'home' && !over) catchUp();
     if (m.screen) {
@@ -456,7 +479,7 @@ const link = MIRROR ? mirrorLink() : new TvLink(code, {
     link.send(p.id, state()); sendMine(p.id); host.resend(p.id); pushSoon();
   },
   leave(p) { if (screens.delete(p.id)) return pushSoon(); const who = people.get(p.id); if (who) { who.here = false; drawWho(); host.left(who); pushSoon(); } },
-  message(p, m) { const who = people.get(p.id) || (screens.has(p.id) && ['key', 'play', 'spk'].includes(m.t) && { ...screens.get(p.id), color: '#4da3ff' }); if (who) try { hear(who, m); } catch (e) { console.error(e); } },
+  message(p, m) { const who = people.get(p.id) || (screens.has(p.id) && ['key', 'play', 'spk', 'cmd'].includes(m.t) && { ...screens.get(p.id), color: '#4da3ff' }); if (who) try { hear(who, m); } catch (e) { console.error(e); } },
 });
 let heardAt = -1e9;
 function hear(who, m) {
@@ -481,7 +504,7 @@ function hear(who, m) {
     case 'g': return host.input(who, m);
     case 'ear': if (who.id === sound && ['yt', 'tw', 'vimeo', 'file', 'hls', 'ia'].includes(deck.kind)) deck.hush(!m.deaf); return; // that phone can't play yet: keep the sound here until it can
     case 'react': return float(String(m.e).slice(0, 8));
-    case 'play': { const it = valid(m.item); if (it) { if (layer === 'stage' || it.k !== 'app') say(`put on ${it.t}`); open(it); } return; }
+    case 'play': { const it = valid(m.item); if (it) { if ((layer === 'stage' || it.k !== 'app') && it.k !== 'game') say(`put on ${it.t}`); open(it); } return; }
     case 'queue': { const it = valid(m.item); if (!it || ['app', 'game', 'scene'].includes(it.k)) return; if (!now) return open(it); if (queue.length < 50) queue.push(it); say(`added ${it.t}`); return push(); }
     case 'unqueue': queue = queue.filter((q, i) => !(i === m.i && q.id === m.id)); return push();
     case 'save': { const it = valid(m.item); if (!it) return; const i = mine.findIndex(x => x.id === it.id); i < 0 ? mine.unshift(it) : mine.splice(i, 1); mine.length = Math.min(mine.length, 200); store.set('mine', mine); say(i < 0 ? `saved ${it.t}` : `removed ${it.t}`); if (layer === 'home') drawRows(); return sendMine(); }
@@ -566,7 +589,7 @@ const KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 
 addEventListener('keydown', e => { const k = KEYS[e.key]; if (e.target.tagName === 'INPUT' && e.key !== 'Escape' || e.key === 'Enter' && e.target.closest?.('form')) return; if (!k || $('#power')) return; e.preventDefault(); wakeUp(); key(k, { id: 'tv', name: 'TV' }); });
 const showVer = () => { const a = document.documentElement.dataset.couchVersion; $('#ver').textContent = `v${VERSION}${a ? `, add-on ${a}${addonNews() ? ' (old)' : ''}` : ''}`; }; showVer(); addEventListener('couch-here', showVer); setTimeout(showVer, 1500);
 $('#leave').append(icon('home', 24)); $('#leave').onclick = goHome;
-$('#stage').addEventListener('click', e => { if (e.target.id !== 'leave') { wakeUp(); osd(); if (deck.tapping && deck.el) { deck.tapping = false; $('#tapnote').hidden = true; deck.play(); } } });
+$('#stage').addEventListener('click', e => { if (e.target.id !== 'leave') { wakeUp(); osd(); showCtl(); if (deck.tapping && deck.el) { deck.tapping = false; $('#tapnote').hidden = true; deck.play(); } } });
 
 // ---------- clock, weather, screen staying on ----------
 const tick = () => { $('#time').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
@@ -614,6 +637,8 @@ let brought; if (location.hash.startsWith('#from=')) { back = 1; try { brought =
 if (MIRROR) startMirror();
 else if (back) { $('#second').remove(); $('#power').remove(); try { const s = sessionStorage.getItem('couch.sound'); if (s && s !== 'tv') { people.has(s) || people.set(s, { id: s, name: 'the', color: PLAYER_COLORS[0] }); setSound(s); } } catch {} awake(); skyFor(); addEventListener('pointerdown', () => { soundOn(); awake(); }, { once: true }); }
 else { selfStart(); addEventListener('couch-here', selfStart); }
+const missed = () => { const n = document.documentElement.dataset.couchFailed; if (!n) return; delete document.documentElement.dataset.couchFailed; toast(`${n} didn't open. Check the address, or the internet.`, '#ff5d5d'); };
+addEventListener('couch-failed', () => setTimeout(missed, 900)); setTimeout(missed, 1500);
 addEventListener('couch-pending', () => { let it; try { it = valid(JSON.parse(document.documentElement.dataset.couchPending)); } catch {} if (it) open(it); });
 if (brought) { const it = valid(brought); if (it) setTimeout(() => open(it), 300); }
 addEventListener('pageshow', e => { if (e.persisted) location.reload(); }); // Safari's own back button

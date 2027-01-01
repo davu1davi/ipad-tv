@@ -41,7 +41,8 @@ const tvIs = () => (state?.tvName === 'Computer' ? 'computer' : 'iPad'); // what
 let away = ''; // the iPad went to a streaming site and waits for one tap there
 function status(s) {
   if (s === 'moving' && state?.item && (state.mark || !state.helper || state.hand)) away = state.item; // until the iPad speaks again
-  const [text, color] = { connecting: ['Looking for the TV', '#ffc53d'], relay: ['Connected', '#3dd68c'], direct: ['Connected', '#3dd68c'], moving: ['Switching', '#ffc53d'], lost: ['Reconnecting', '#ff5d5d'] }[s];
+  if (s === 'moving') setTimeout(() => link?.state === 'moving' && note('Still opening. If nothing comes, it goes back to Couch by itself.'), 9000);
+  const [text, color] = { connecting: ['Looking for the TV', '#ffc53d'], relay: ['Connected', '#3dd68c'], direct: ['Connected', '#3dd68c'], moving: [state?.item ? `Opening ${state.item}` : 'One moment', '#ffc53d'], lost: ['Reconnecting', '#ff5d5d'] }[s];
   $('#status').textContent = away ? (state?.mark ? 'Waiting' : `On the ${tvIs()}`) : text; drawAway(); $('#status').style.setProperty('--s', color);
   clearTimeout(lostTimer); if (s === 'connecting') lostTimer = setTimeout(() => note('Is Couch open on the TV? Check the code too.'), 12000);
   if (s === 'lost') { showPad(null); }
@@ -52,7 +53,7 @@ function hear(m) {
   else if (m.t === 'addsite') siteSheet();
   else if (m.t === 'mine') { mine = m.items; sites = m.sites || []; if (tab === 'watch') drawWatch(); siteDone(); }
   else if (m.t === 'pad') showPad(m.pad);
-  else if (m.t === 'connect') spotify.connected() ? offerSpotify() : connectSpotify();
+  else if (m.t === 'connect') spotify.connected() ? offerSpotify() : askSpotify();
   else if (m.t === 'sync') { if (spotify.connected()) player.follow(m.app === id ? m : {}); earSync(m); }
   else if (m.t === 'photook') photoWait.get(m.id)?.();
   else if (m.t === 'sptok') spotify.pass(m.fresh).then(a => a && send({ t: 'sptok', a })).catch(() => {});
@@ -62,8 +63,13 @@ function hear(m) {
   else if (m.t === 'noise') { if (ears) synth.hiss(m); }
 }
 
-let notNow = false;
+let notNow = false, asking = false;
+function askSpotify() { // pressed on the big screen: don't whisk the phone away without asking
+  const box = $('#allow'), done = () => { asking = false; box.hidden = true; }; asking = true; box.hidden = false; go('remote');
+  box.replaceChildren(h('b', {}, 'Connect your Spotify?'), h('p', {}, 'You sign in once, here on your phone. Then your playlists show up on the big screen.'), h('div.duo', {}, h('button.soft.lead', { onclick: connectSpotify }, 'Connect'), h('button.soft', { onclick: done }, 'Not now')));
+}
 function drawAllow() { // signed in before Couch could ask for this
+  if (asking) return;
   const on = spotify.connected() && !spotify.canStream() && state?.tvName === 'Computer' && !notNow, box = $('#allow'); if (box.hidden === !on) return; box.hidden = !on; if (!on) return;
   box.replaceChildren(h('b', {}, 'Play Spotify on the computer'), h('p', {}, 'Spotify asks for your OK once. After that the music comes out of the computer.'), h('div.duo', {}, h('button.soft.lead', { onclick: connectSpotify }, 'Allow'), h('button.soft', { onclick: () => { notNow = true; drawAllow(); } }, 'Not now')));
 }

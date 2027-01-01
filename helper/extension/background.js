@@ -32,10 +32,20 @@ chrome.tabs.onCreated.addListener(async t => {
   const us = await chrome.tabs.get(id); let url = t.pendingUrl || t.url; for (let i = 0; i < 10 && !/^https?:/.test(url || ''); i++) { await new Promise(r => setTimeout(r, 100)); const n = await chrome.tabs.get(t.id).catch(() => null); if (!n) return; url = n.pendingUrl || n.url; }
   if (/^https?:/.test(url || '') && site2(url) === site2(us.url)) await chrome.tabs.update(id, { url }); await chrome.tabs.remove(t.id).catch(() => {}); chrome.tabs.update(id, { active: true });
 });
+// A site that is down, or never answers, must not strand anyone on Chrome's error page: go back, and say so.
+let waiting = 0;
+async function rescue(id) {
+  const s = JSON.parse((await chrome.storage.local.get('session')).session || 'null'); if (!s?.home || id !== await siteTab()) return;
+  if ((await chrome.storage.session.get('arrived')).arrived) { chrome.tabs.sendMessage(id, { oops: 1 }).catch(() => {}); return chrome.tabs.goBack(id).catch(() => chrome.tabs.update(id, { url: s.home })); }
+  await chrome.storage.session.remove('site'); await chrome.storage.local.set({ session: JSON.stringify({ ...s, pending: undefined, failed: s.name, at: Date.now() }) }); chrome.tabs.update(id, { url: s.home });
+}
+chrome.webNavigation.onErrorOccurred.addListener(async d => { if (d.frameId || d.tabId !== await siteTab() || /ERR_ABORTED|BLOCKED_BY_CLIENT/.test(d.error)) return; clearTimeout(waiting); rescue(d.tabId); });
+chrome.webNavigation.onCommitted.addListener(async d => { if (d.frameId || d.tabId !== await siteTab() || !/^http/.test(d.url)) return; if (d.url.startsWith('https://davu1davi.github.io/ipad-tv/')) return; clearTimeout(waiting); });
+chrome.webNavigation.onDOMContentLoaded.addListener(async d => { if (!d.frameId && d.tabId === await siteTab() && /^http/.test(d.url) && !d.url.startsWith('https://davu1davi.github.io/ipad-tv/')) chrome.storage.session.set({ arrived: 1 }); });
 chrome.tabs.onRemoved.addListener(async id => { if (id === await siteTab()) chrome.storage.session.remove('site'); });
 async function between(m, from) { // a page and the frames in it, talking through us
   const id = from.tab.id, couch = !from.frameId && (from.url || '').startsWith('https://davu1davi.github.io/ipad-tv/') || (from.url || '').startsWith('http://localhost:');
-  if (m.site) return couch && chrome.storage.session.set({ site: id });
+  if (m.site) { if (!couch) return false; clearTimeout(waiting); waiting = setTimeout(rescue, 22000, id); await chrome.storage.session.remove('arrived'); return chrome.storage.session.set({ site: id }); }
   if (id !== await siteTab()) return false;
   if (m.home) return couch && chrome.storage.session.remove('site');
   if (m.mine) return true;
