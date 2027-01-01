@@ -32,7 +32,7 @@ const deck = new Deck({
   ended: () => !MIRROR && next(true),
   reload: it => { if (it.k === 'radio') $('#radio').hidden = false; },
   error: text => { if (MIRROR) return follower.failed(); toast(text, '#ff5d5d'); next(true); },
-  tap: on => { $('#tapnote').hidden = !on; $('#tapnote').textContent = deck.kind === 'sp' ? 'Tap play on the iPad once' : 'Tap the picture once for sound'; if (on) $('#tune').classList.add('off'); },
+  tap: on => { $('#tapnote').hidden = !on; $('#tapnote').textContent = deck.kind === 'sp' ? `${device() === 'Computer' ? 'Click play here' : 'Tap play on the iPad'} once` : `${device() === 'Computer' ? 'Click' : 'Tap'} the picture once for sound`; if (on) $('#tune').classList.add('off'); },
 });
 deck.saver = settings.saver;
 // On a computer, a phone's Spotify can sound right here. An iPad refuses to start it by itself, so there the phone's Spotify app plays.
@@ -44,7 +44,7 @@ const speaker = MIRROR || device() !== 'Computer' ? null : deck.sdk = new Speake
 addEventListener('pointerdown', () => speaker?.touch());
 const host = new GameHost($('#cv'), {
   players: () => [...people.values()].filter(p => p.here),
-  pad: (id, pad) => link.send(id, { t: 'pad', pad }),
+  pad: (id, pad) => link.send(id, { t: 'pad', pad: now?.k === 'scene' && pad?.type === 'wait' ? null : pad }), // a fireplace needs no gamepad: keep the remote
   photos: () => photos,
   exit: () => goHome(),
 });
@@ -171,15 +171,21 @@ function closeOver() { over = null; $('#launch').hidden = $('#pair').hidden = tr
 // Without it, iPadOS wants a finger to open another app, so we offer one big button.
 const helper = () => document.documentElement.dataset.couchHelper;
 const full = () => { if (document.documentElement.dataset.couchFull) return dispatchEvent(new Event('couch-full')); const d = document.documentElement; try { (d.requestFullscreen || d.webkitRequestFullscreen)?.call(d)?.catch?.(() => {}); } catch {} };
-function launch(item) {
+// Once we have left for Netflix a dead connection would strand everyone on an error page, so look before leaving.
+const answers = (u, ms) => Promise.race([fetch(u, { mode: 'no-cors', cache: 'no-store', credentials: 'omit' }).then(() => true, () => false), new Promise(r => setTimeout(() => r(false), ms))]);
+const reach = async url => await answers(url, 6000) || answers(new URL('../sw.js?' + Date.now(), location.href), 5000); // a site may refuse the question itself
+async function launch(item) {
   if (item.connect) { const p = people.get(presser)?.here ? presser : [...people.values()].find(x => x.here)?.id; if (p) link.send(p, { t: 'connect' }); return toast('Connect Spotify on your phone', '#1db954'); }
   if (item.go) { goHome(); const r = rows.findIndex(x => x.id === item.go); if (r >= 0) focus(r, 0); return; }
   const el = $('#launch'), url = webURL(item.url); if (!url) return;
   if (layer === 'stage') goHome();
   over = 'launch'; el.dataset.t = item.t; el.hidden = false; el.style.setProperty('--c', item.c);
+  const turn = launch.turn = {};
+  const ready = async () => { push(); const ok = await reach(url); if (launch.turn !== turn || over !== 'launch') return false; if (!ok) { closeOver(); toast(`No internet right now, so ${item.t} can't open`, '#ff5d5d'); push(); } return ok; };
   if (helper()) {
     el.replaceChildren(h('h1', {}, item.t), h('p', {}, 'Opening. Your phone stays in control.'));
-    push(); link.all({ t: '$move' });
+    if (!await ready()) return;
+    link.all({ t: '$move' });
     document.documentElement.dataset.couchGo = JSON.stringify({ code, url, name: item.t, c: item.c, home: location.href.split('#')[0], saver: settings.saver, city: settings.city, key: settings.ytKey, brokers: ['localhost'].includes(location.hostname) ? new URLSearchParams(location.search).get('broker')?.split(',') : undefined, people: [...people.values()].map(({ id, name, color }) => ({ id, name, color })) });
     setTimeout(() => dispatchEvent(new Event('couch-go')), 250);
     return;
@@ -188,7 +194,8 @@ function launch(item) {
   const mark = store.get('mark', '') === code && !item.nomark;
   el.replaceChildren(h('h1', {}, item.t), h('p', {}, ...(device() === 'Computer' ? [mark ? 'When it opens, click Couch in your bookmarks bar. ' : 'Opening here. ', 'To make this automatic, tap More on your phone, then Make it automatic.'] : mark ? ['When it opens, tap ', h('b', {}, 'Couch'), " in Safari's Favorites. Then your phone is in control."] : ["Opening here. To come back to Couch, tap Safari's back arrow."])));
   try { sessionStorage.setItem('couch.on', 1); } catch {}
-  push(); link.all({ t: '$move' }); setTimeout(() => { if (over === 'launch') location.href = url; }, 2200);
+  const shown = Date.now(); if (!await ready()) return; await new Promise(r => setTimeout(r, Math.max(0, 2000 - (Date.now() - shown)))); if (launch.turn !== turn || over !== 'launch') return;
+  link.all({ t: '$move' }); setTimeout(() => { location.href = url; }, 200);
 }
 function showPair() {
   over = 'pair';

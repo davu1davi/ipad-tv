@@ -34,12 +34,13 @@ function connect() {
   const l = link = new RemoteLink(code, id, { name }, { state: s => link === l && status(s), message: m => link === l && hear(m), rtt: () => {} });
 }
 let lostTimer;
+const tvIs = () => (state?.tvName === 'Computer' ? 'computer' : 'iPad'); // what the TV is
 let away = ''; // the iPad went to a streaming site and waits for one tap there
 function status(s) {
   if (s === 'moving' && state?.item && (state.mark || !state.helper)) away = state.item; // until the iPad speaks again
   const [text, color] = { connecting: ['Looking for the TV', '#ffc53d'], relay: ['Connected', '#3dd68c'], direct: ['Connected', '#3dd68c'], moving: ['Switching', '#ffc53d'], lost: ['TV not answering', '#ff5d5d'] }[s];
-  $('#status').textContent = away ? (state?.mark ? 'Waiting' : 'On the iPad') : text; drawAway(); $('#status').style.setProperty('--s', color);
-  clearTimeout(lostTimer); if (s === 'connecting') lostTimer = setTimeout(() => note('Is Couch open on the iPad? Check the code too.'), 12000);
+  $('#status').textContent = away ? (state?.mark ? 'Waiting' : `On the ${tvIs()}`) : text; drawAway(); $('#status').style.setProperty('--s', color);
+  clearTimeout(lostTimer); if (s === 'connecting') lostTimer = setTimeout(() => note('Is Couch open on the TV? Check the code too.'), 12000);
   if (s === 'lost') { showPad(null); }
 }
 function hear(m) {
@@ -62,8 +63,8 @@ function drawAllow() { // signed in before Couch could ask for this
   box.replaceChildren(h('b', {}, 'Play Spotify on the computer'), h('p', {}, 'Spotify asks for your OK once. After that the music comes out of the computer.'), h('div.duo', {}, h('button.soft.lead', { onclick: connectSpotify }, 'Allow'), h('button.soft', { onclick: () => { notNow = true; drawAllow(); } }, 'Not now')));
 }
 function drawAway() {
-  const box = $('#away'), on = !!away; box.hidden = !on; if (!on) return;
-  box.replaceChildren(h('b', {}, state?.mark ? 'One tap on the iPad' : `${away} is on the iPad`), h('p', {}, state?.mark ? `When ${away} is open, tap Couch in Safari's Favorites. Then this phone takes over.` : `Use it by touch there. To come back, tap Safari's back arrow and this phone reconnects.`));
+  const el = $('#away'), on = !!away, pc = tvIs() === 'computer'; el.hidden = !on; if (!on) return;
+  el.replaceChildren(h('b', {}, state?.mark ? `One ${pc ? 'click' : 'tap'} on the ${tvIs()}` : `${away} is on the ${tvIs()}`), h('p', {}, state?.mark ? `When ${away} is open, ${pc ? 'click Couch in your bookmarks bar' : "tap Couch in Safari's Favorites"}. Then this phone takes over.` : pc ? 'This phone reconnects when you go back. To control it from here, make it automatic under More.' : `Use it by touch there. To come back, tap Safari's back arrow and this phone reconnects.`));
 }
 
 // ---------- this phone as the speaker ----------
@@ -88,7 +89,7 @@ setInterval(() => { if (ears && deck?.item && deck.started && ['sp', 'radio'].in
 function drawEar() {
   const b = $('#ear'), here = mineSound(), lost = here && !ears; b.classList.toggle('on', here && ears);
   const other = state?.sound && state.sound !== 'tv' && !here;
-  b.replaceChildren(icon('sound', 18), lost ? 'Tap for sound' : here ? 'Sound here' : other ? 'Sound elsewhere' : `Sound on ${state?.tvName || 'TV'}`);
+  b.replaceChildren(icon('sound', 18), lost ? 'Tap for sound' : here ? 'Sound here' : other ? 'Sound elsewhere' : state?.tvName || 'TV'); b.setAttribute('aria-label', 'Where the sound comes out');
   $('#volume').hidden = !!state?.own || !!state?.sound && state.sound !== 'tv'; drawTyping();
 }
 $('#ear').onclick = () => { const go = !(mineSound() && ears); listen(go); note(go ? 'Sound comes out of this phone. Use its volume buttons.' : 'Sound is back on the TV'); };
@@ -166,14 +167,14 @@ function drawNow() {
   drawEar();
   bar.hidden = !n; if (!n) { closeSheet(); return; }
   bar.style.setProperty('--c', n.c);
-  bar.replaceChildren(h('b', {}, state.tap ? 'Tap the iPad once for sound' : n.t), state.queue.length ? h('small', {}, `${state.queue.length} up next`) : '', icon(n.playing ? 'pause' : 'play', 20));
+  bar.replaceChildren(h('b', {}, state.tap ? tvIs() === 'computer' ? 'Click the computer once for sound' : 'Tap the iPad once for sound' : n.t), state.queue.length ? h('small', {}, `${state.queue.length} up next`) : '', icon(n.playing ? 'pause' : 'play', 20));
   if (!$('#sheet').hidden) drawSheet();
 }
 // A search box on Netflix, YouTube and so on is open: this phone becomes its keyboard.
 let typing = '';
 function drawTyping() {
   const t = state?.typing, i = $('#typed'), box = $('#typebox'), tip = $('#tip');
-  box.hidden = !t; $('#reacts').hidden = !!t; tip.textContent = state?.secret ? 'Sign in on the iPad itself. You only do it once.' : earTip || (state?.layer === 'ext' && mineSound() ? `${state.now?.s || 'This app'} keeps its sound on the iPad. Couch can't move it.` : mineSound() ? '' : VOLNOTE[state?.volNote]) || ''; tip.hidden = !tip.textContent;
+  box.hidden = !t; $('#reacts').hidden = !!t; tip.textContent = state?.secret ? `Sign in on the ${tvIs()} itself. You only do it once.` : earTip || (state?.layer === 'ext' && mineSound() ? `${state.now?.s || 'This app'} keeps its sound on the ${tvIs()}. Couch can't move it.` : mineSound() ? '' : VOLNOTE[state?.volNote]) || ''; tip.hidden = !tip.textContent;
   if (t && typing !== t.ph) { typing = t.ph; i.value = t.v || ''; i.placeholder = t.ph; go('remote'); } else if (!t) { typing = ''; if (document.activeElement === i) i.blur(); }
 }
 $('#typed').oninput = () => send({ t: 'type', v: $('#typed').value });
@@ -274,13 +275,13 @@ function drawMore() {
     h('div.duo', {}, h('button.soft', { onclick: () => pick.click() }, icon('photo', 22), 'Send a photo'), h('button.soft', { onclick: addPhone }, icon('plus', 20), 'Add a phone')), pick,
     h('h3', {}, 'Spotify'), ...(spotify.connected() ? [h('p', {}, 'Connected. Your playlists are under Watch and on the TV. ' + (state?.tvName === 'Computer' ? spotify.canStream() ? 'Music comes out of the computer.' : 'Tap Disconnect, then connect again, to hear it on the computer.' : 'Music plays through the Spotify app on your phone, even with the screen off.')), h('div.duo', {}, h('button.soft', { onclick: chooseDevice }, 'Choose where'), h('button.soft', { onclick: () => { forgetSpotify(); note('Spotify disconnected'); } }, 'Disconnect')), h('div', { id: 'spdev' })]
       : [h('p', {}, 'Bring your own playlists and liked songs, and play whole songs. Needs Premium and a one-time setup.'), h('a.soft', { href: '../spotify.html' + (store.get('spId', '') ? '?go' : '') }, 'Connect Spotify')]),
-    h('h3', {}, 'Where the sound comes out'), seg([[s.tvName || 'TV', 'tv'], ['This phone', id], ...(s.screens || []).map(x => [x.name, x.id])], s.sound || 'tv', v => { if (v === id) listen(true); else { ears = false; stopEars(); set('sound', v); } }), h('p', {}, 'Netflix, Disney+ and other copy-protected apps always sound on the iPad. For those, connect the iPad to the car by Bluetooth.'),
+    h('h3', {}, 'Where the sound comes out'), seg([[s.tvName || 'TV', 'tv'], ['This phone', id], ...(s.screens || []).map(x => [x.name, x.id])], s.sound || 'tv', v => { if (v === id) listen(true); else { ears = false; stopEars(); set('sound', v); } }), h('p', {}, `Netflix, Disney+ and other copy-protected apps always sound on the ${tvIs()}. For those, connect the ${tvIs()} to the car by Bluetooth or cable.`),
     s.sound === id && [h('p', {}, 'Voices not matching the lips? Nudge the sound.'), h('div.trim', {}, h('button.soft', { onclick: () => nudgeSound(.05) }, 'Earlier'), h('b', {}, trim ? `${trim > 0 ? '+' : '−'}${Math.abs(trim).toFixed(2)} s` : 'In step'), h('button.soft', { onclick: () => nudgeSound(-.05) }, 'Later'))],
     h('h3', {}, 'Second screen'), h('p', {}, (s.screens || []).length ? `Mirroring now: ${s.screens.map(x => x.name).join(', ')}` : 'Open this link on a computer or another iPad and it shows the same thing.'), h('button.soft', { onclick: shareScreen }, 'Send the link'),
     h('h3', {}, 'App control'), h('p', {}, s.tvName === 'Computer' && (s.mark || !s.helper) ? 'Let Netflix and the other apps open full screen on the computer with this phone already in control. Set it up once.' : s.mark ? 'On. Pick an app here, tap the Couch bookmark on the iPad when it opens, and this phone takes over.' : s.helper ? 'On. This phone can drive Netflix and the other apps, and Home brings you back.' : 'Off. A one-time setup on the iPad lets this phone drive Netflix and the other apps.'), (s.mark || !s.helper) && h('button.soft', { onclick: () => { cmd('setup'); note(`Look at the ${s.tvName === 'Computer' ? 'computer' : 'iPad'}`); } }, s.tvName === 'Computer' ? 'Make it automatic' : 'Set it up on the iPad'),
     h('h3', {}, 'Data saver'), seg([['On', true], ['Off', false]], s.saver, v => set('saver', v)), h('p', {}, 'On keeps video around 480p, which suits a hotspot. It applies to the next thing you play.'),
     h('h3', {}, 'Sleep timer'), seg([['Off', 0], ['15', 15], ['30', 30], ['60', 60], ['90', 90]], s.sleep ? -1 : 0, v => cmd('sleep', v)), s.sleep ? h('p', {}, `The TV sleeps at ${new Date(s.sleep).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`) : '',
-    h('h3', {}, 'Weather on the TV'), h('p', {}, s.city ? `Showing ${s.city}. Clear it to follow the iPad again.` : 'Follows the iPad as you travel. Type a city only if you want a different one.'), field('City', s.city, 'city'),
+    h('h3', {}, 'Weather on the TV'), h('p', {}, s.city ? `Showing ${s.city}. Clear it to follow the ${tvIs()} again.` : 'Follows you as you travel. Type a city only if you want a different one.'), field('City', s.city, 'city'),
     h('h3', {}, 'Add a channel list'), field('Link to an .m3u playlist', '', '', i => { const x = webURL(i.value.trim()); if (!x) return note('That is not a link'); send({ t: 'm3u', url: x }); i.value = ''; note('Adding those channels'); }),
     h('h3', {}, 'YouTube search'), h('p', {}, s.key ? 'On. Search any video from the Search tab.' : 'Off. Turn it on once to find and play YouTube videos inside Couch.'), h('a.soft', { href: '../youtube.html' }, s.key ? 'Change the key' : 'Turn on YouTube search'),
     h('h3', {}, 'Phones connected'), h('p', {}, (s.people || []).map(p => p.name).join(', ') || 'None yet'),

@@ -273,7 +273,7 @@ const mixer = (() => {
     if (ac.state !== 'running') await Promise.race([ac.resume(), new Promise(r => setTimeout(r, 400))]).catch(() => {});
     return ac.state === 'running';
   };
-  addEventListener('pointerup', () => { if (OPEN.test(location.hostname)) ready(); }, true);
+  addEventListener('pointerup', e => { if (e.isTrusted && OPEN.test(location.hostname)) ready(); }, true);
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && ac?.resume());
   return async (el, v) => { // returns nothing when it worked, or why not
     if (!el) return 'locked';
@@ -446,7 +446,8 @@ async function onSite() {
   }, 500);
   // Safari lets a page make sound only after one touch. If a video was refused, say so once, plainly.
   let touched = false, wanted = false;
-  addEventListener('pointerup', () => { touched = true; msg.classList.remove('on'); const v = video(); if (watching(v)) { if (v.paused && wanted) v.play().catch(() => {}); if (!EXT) try { (root.requestFullscreen || root.webkitRequestFullscreen)?.call(root)?.catch?.(() => {}); } catch {} } wanted = false; push(); }, true);
+  addEventListener('pointerup', e => { if (!e.isTrusted) return; touched = true; // the phone's presses come through here too, and don't count
+    msg.classList.remove('on'); const v = video(); if (watching(v)) { if (v.paused && wanted) v.play().catch(() => {}); if (!EXT) try { (root.requestFullscreen || root.webkitRequestFullscreen)?.call(root)?.catch?.(() => {}); } catch {} } wanted = false; push(); }, true);
   function settle() { const v = video(); if (watching(v) && v.paused && !touched) start(v); push(); }
   function start(v) { v.play().then(() => { wanted = false; push(); }, e => { if (e.name === 'NotAllowedError') { wanted = true; say(EXT ? 'Click once to start. The phone does the rest.' : 'Tap the iPad once to start. The phone does the rest.', 9000); push(); } }); }
 
