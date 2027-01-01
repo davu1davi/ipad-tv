@@ -16,8 +16,9 @@ if (code.length !== 6) store.set('code', code = rid(6));
 const asked = cleanCode(new URLSearchParams(location.search).get('screen')); if (asked.length === 6 && asked !== code) store.set('mirror', asked);
 const MIRROR = cleanCode(store.get('mirror', '')).length === 6; if (MIRROR) code = cleanCode(store.get('mirror'));
 const settings = { saver: true, city: '', ytKey: '', ...store.get('settings', {}) };
-const mine = store.get('mine', []);
-let recent = store.get('recent', []);
+const gone = i => i.id !== 'scene:newyear'; // taken out; may still be in an old list
+const mine = store.get('mine', []).filter(gone);
+let recent = store.get('recent', []).filter(gone);
 let queue = [];
 let spot = null, spotItems = []; // the phone whose Spotify is in charge, and everybody's playlists
 const spots = new Map(); // every phone with its own Spotify: { items, web }
@@ -67,7 +68,7 @@ function shelf() {
   return [SHELVES[0], ...(mine.length ? [{ id: 'mine', t: 'My list', items: mine.map(m => find(m.id) || m) }] : []), ...(seen.length ? [{ id: 'recent', t: 'Recent', items: seen }] : []), ...shelves];
 }
 const mark = name => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS(s.namespaceURI, 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'mark'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', LOGOS[name]); p.setAttribute('fill', 'currentColor'); s.append(p); return s; };
-const SCENE = { outside: 'linear-gradient(#16245c,#80406a 60%,#f0905a)', newyear: 'radial-gradient(circle at 70% 30%,#d9a520,transparent 45%),#1c1730', fire: 'radial-gradient(90% 90% at 50% 110%,#ff8a1f,#8a2a08 45%,#160803)', rain: 'linear-gradient(#0c1c2b,#2e5a75)', clock: 'linear-gradient(120deg,#1b1b22,#3b3b48)', photos: 'linear-gradient(120deg,#3c2540,#7a4a63)' };
+const SCENE = { outside: 'linear-gradient(#16245c,#80406a 60%,#f0905a)', fire: 'radial-gradient(90% 90% at 50% 110%,#ff8a1f,#8a2a08 45%,#160803)', rain: 'linear-gradient(#0c1c2b,#2e5a75)', clock: 'linear-gradient(120deg,#1b1b22,#3b3b48)', photos: 'linear-gradient(120deg,#3c2540,#7a4a63)' };
 function tile(item, r, c) {
   const art = item.art && webURL(item.art), shape = item.round ? '.round' : item.square ? '.square' : art ? '.shot' : '';
   const pic = h('span.pic', { style: item.k === 'scene' ? { '--sc': SCENE[item.g] } : {} });

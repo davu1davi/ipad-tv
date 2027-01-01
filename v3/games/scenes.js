@@ -1,6 +1,5 @@
 import { rnd } from './kit.js';
 import { sky, painter, sunNote, WORDS } from '../js/sky.js';
-const STRIPES = ['#ff5d5d', '#ffc53d', '#3dd68c', '#4da3ff'];
 const watchPad = { type: 'wait', title: 'On the TV', btn: [{ id: 'exit', l: 'Turn it off' }] };
 const base = host => ({ join() { host.padAll(this.p || watchPad); }, input(p, m) { if (m.b === 'exit') host.api.exit(); } });
 
@@ -53,26 +52,6 @@ export function photos(host) {
     const im = list[((i % list.length) + list.length) % list.length], k = Math.min(W / im.width, H / im.height), z = 1 + Math.min(t, 8) * .004; g.globalAlpha = Math.min(1, t * 2.500 + .05); g.drawImage(im, W / 2 - im.width * k * z / 2, H / 2 - im.height * k * z / 2, im.width * k * z, im.height * k * z); g.globalAlpha = 1;
   } };
 }
-export function newyear(host) {
-  const pad = { type: 'tap', title: 'Tap for fireworks', color: '#ffc53d' }; host.padAll(pad);
-  let sparks = [], rockets = [], party = 0, auto = 0;
-  const target = () => new Date(new Date().getFullYear() + 1, 0, 1).getTime(); let goal = target();
-  const launch = (c, x = rnd(120, host.W - 120)) => { if (rockets.length < 14) rockets.push({ x, y: host.H, ty: rnd(host.H * .1, host.H * .42), c }); };
-  function burst(r) { host.beep(rnd(90, 150), .5, 'sawtooth', .09, 40); const n = Math.min(64, 420 - sparks.length), v0 = rnd(150, 330); for (let i = 0; i < n; i++) { const a = i / n * 6.283, v = v0 * (i % 2 ? 1 : .6); sparks.push({ x: r.x, y: r.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, l: rnd(.8, 1.600), c: i % 5 ? r.c : '#f4f4f5' }); } }
-  return { ...base(host), p: pad, input(p, m) { if (m.b === 'exit') return host.api.exit(); if (m.tap) launch(p.color, 100 + (m.x || Math.random()) * (host.W - 200)); }, key(k, p) { if (k === 'ok') launch(p.color || '#ffc53d'); }, frame(dt) {
-    const { W, H, g } = host, left = goal - Date.now(); host.clear('#0b0b0e');
-    const glow = g.createLinearGradient(0, H * .55, 0, H); glow.addColorStop(0, 'transparent'); glow.addColorStop(1, '#2a2450'); g.fillStyle = glow; g.fillRect(0, H * .55, W, H);
-    if (left <= 0) { goal = target(); party = 180; }
-    if (party > 0) { party -= dt; if ((auto -= dt) < 0) { auto = rnd(.12, .6); launch(STRIPES[Math.random() * 4 | 0]); } }
-    for (const r of rockets) { r.y -= 620 * dt; host.disc(r.x, r.y, 5, r.c); g.globalAlpha = .4; g.fillStyle = r.c; g.fillRect(r.x - 2, r.y, 4, 46); g.globalAlpha = 1; if (r.y < r.ty) { r.dead = 1; burst(r); } } rockets = rockets.filter(r => !r.dead);
-    sparks = sparks.filter(s => (s.l -= dt) > 0); for (const s of sparks) { s.vy += 150 * dt; s.vx *= 1 - dt; s.x += s.vx * dt; s.y += s.vy * dt; g.globalAlpha = Math.min(1, s.l); g.fillStyle = s.c; g.fillRect(s.x - 3, s.y - 3, 6, 6); } g.globalAlpha = 1;
-    if (party > 0) { host.text('Happy New Year', W / 2, H * .36, 92); host.text(new Date().getFullYear(), W / 2, H * .36 + 130, 130, '#ffc53d'); return; }
-    const s = Math.ceil(left / 1000), d = s / 86400 | 0, f = n => String(n).padStart(2, '0');
-    host.text(`${new Date(goal).getFullYear()} starts in`, W / 2, H * .24, 40, '#9a9aa3');
-    if (s <= 10) host.text(s, W / 2, H * .5, 380, '#ffc53d'); else { host.text(`${f((s / 3600 | 0) % 24)}:${f((s / 60 | 0) % 60)}:${f(s % 60)}`, W / 2, H * .45, 170); if (d) host.text(d === 1 ? 'and 1 day' : `and ${d} days`, W / 2, H * .45 + 130, 40, '#ffc53d'); }
-  } };
-}
-
 // The sky outside, live: colour from the real sunrise and sunset, rain, snow, stars or lightning from the real weather.
 export function outside(host) {
   host.padAll(watchPad); const paint = painter(), wet = sky && sky.code > 50 && !(sky.code >= 70 && sky.code < 80), hush = wet ? host.noise(1300, .05) : () => {};

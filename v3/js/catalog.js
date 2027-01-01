@@ -66,7 +66,6 @@ export const ROWS = [
   ] },
   { id: 'scenes', t: 'Ambient', items: [
     { id: 'scene:outside', k: 'scene', g: 'outside', t: 'Outside Now', c: '#5a4a9c', s: 'The real sky and weather where you are' },
-    { id: 'scene:newyear', k: 'scene', g: 'newyear', t: 'New Year', c: '#b8860b', s: 'Counts down to midnight. Tap a phone for fireworks.' },
     { id: 'scene:fire', k: 'scene', g: 'fire', t: 'Fireplace', c: '#c2410c', s: 'Crackling logs' },
     { id: 'scene:rain', k: 'scene', g: 'rain', t: 'Rainy Window', c: '#2b5a78', s: 'City lights through the rain' },
     { id: 'scene:clock', k: 'scene', g: 'clock', t: 'Big Clock', c: '#1d6b68', s: 'The time, from across the room' },
