@@ -2,8 +2,8 @@
 // Outside player code is only fetched the first time it is needed.
 import { $ } from './ui.js';
 
-const script = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + new URL(src, location).host)); document.head.append(s); });
-const once = fn => { let p; return () => p ||= fn().catch(e => { p = null; throw e; }); };
+export const script = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + new URL(src, location).host)); document.head.append(s); });
+export const once = fn => { let p; return () => p ||= fn().catch(e => { p = null; throw e; }); };
 const loadYT = once(async () => { const ready = new Promise(r => (window.onYouTubeIframeAPIReady = r)); await script('https://www.youtube.com/iframe_api'); await ready; });
 const loadTwitch = once(() => script('https://player.twitch.tv/js/embed/v1.js'));
 const loadSp = once(async () => { const ready = new Promise(r => (window.onSpotifyIframeApiReady = api => { window.SpotifyEmbeds = api; r(); })); await script('https://open.spotify.com/embed/iframe-api/v1'); await ready; });
@@ -34,6 +34,7 @@ export class Deck {
     this.ac = ac; this.gain = ac.createGain(); this.gain.connect(ac.destination);
     for (const el of this.loud) ac.createMediaElementSource(el).connect(this.gain);
   }
+  get local() { return !!(this.item && this.own && this.sdk?.live); } // Spotify really plays on this computer, so the buttons act on it directly
   get hushed() { return this.muted || this.silent; }
   hush(on) { // hand the sound to another device, or take it back
     if (this.silent === on) return; this.silent = on;
@@ -236,12 +237,12 @@ export class Deck {
     if (this.dur) return this.seek(this.pos + by); const el = this.el, b = el?.seekable; if (b?.length) el.currentTime = Math.max(b.start(0), Math.min(b.end(b.length - 1) - 1, el.currentTime + by));
   }
   asked(on) { if (this.away) { this.awPos = this.pos; this.awAt = this.told = Date.now(); this.awOn = on; this.on.change(); } return this.away; }
-  play() { if (this.asked(true)) return; if (this.ytUp) this.yt.playVideo(); else if (this.kind === 'tw') this.tw?.play(); else if (this.kind === 'vimeo') this.vmSend('play'); else if (this.kind === 'sp') this.spPos ? this.sp?.resume() : this.sp?.play(); else this.el?.play().catch(() => {}); }
-  pause() { if (this.asked(false)) return; if (this.ytUp) this.yt.pauseVideo(); else if (this.kind === 'tw') this.tw?.pause(); else if (this.kind === 'vimeo') this.vmSend('pause'); else if (this.kind === 'sp') this.sp?.pause(); else this.el?.pause(); }
+  play() { if (this.local) this.sdk.play(); if (this.asked(true)) return; if (this.ytUp) this.yt.playVideo(); else if (this.kind === 'tw') this.tw?.play(); else if (this.kind === 'vimeo') this.vmSend('play'); else if (this.kind === 'sp') this.spPos ? this.sp?.resume() : this.sp?.play(); else this.el?.play().catch(() => {}); }
+  pause() { if (this.local) this.sdk.pause(); if (this.asked(false)) return; if (this.ytUp) this.yt.pauseVideo(); else if (this.kind === 'tw') this.tw?.pause(); else if (this.kind === 'vimeo') this.vmSend('pause'); else if (this.kind === 'sp') this.sp?.pause(); else this.el?.pause(); }
   toggle() { this.playing ? this.pause() : this.play(); }
   seek(t) {
     if (!this.dur) return; t = Math.max(0, Math.min(this.dur - 1, t));
-    this.jumps = (this.jumps || 0) + 1; this.jumpTo = t; if (this.away) { this.awPos = t; this.awAt = this.told = Date.now(); return this.on.change(); }
+    this.jumps = (this.jumps || 0) + 1; this.jumpTo = t; if (this.local) this.sdk.seek(t); if (this.away) { this.awPos = t; this.awAt = this.told = Date.now(); return this.on.change(); }
     if (this.ytUp) this.yt.seekTo(t, true); else if (this.kind === 'tw') this.tw.seek(t); else if (this.kind === 'vimeo') this.vmSend('setCurrentTime', t); else if (this.kind === 'sp') this.sp?.seek(t); else this.el.currentTime = t;
     this.on.change();
   }
@@ -249,7 +250,8 @@ export class Deck {
     this.muted = m; this.applyMute(); this.on.change();
   }
   applyMute() {
-    const m = this.hushed; for (const el of [this.video, this.audio, ...this.loud]) el.muted = m;
+    const m = this.hushed; if (this.sdk && this.own) this.sdk.volume(m ? 0 : this.vol / 100);
+    for (const el of [this.video, this.audio, ...this.loud]) el.muted = m;
     if (this.yt?.mute) m ? this.yt.mute() : this.yt.unMute();
     if (this.kind === 'tw') this.tw?.setMuted(m);
     if (this.kind === 'vimeo') this.vmSend('setVolume', m ? 0 : 1);
@@ -265,7 +267,7 @@ export class Deck {
   }
   async volume(v) {
     this.vol = Math.max(0, Math.min(100, Math.round(v))); if (this.muted) this.mute(false);
-    if (this.own) { this.volNote = 'spot'; return this.on.change(); }
+    if (this.own) { this.volNote = this.local ? null : 'spot'; this.sdk?.volume(this.vol / 100); return this.on.change(); }
     if (!this.canVol) {
       if (this.gain) this.gain.gain.value = (this.vol / 100) ** 1.6;
       const turn = this.turn;
@@ -284,6 +286,7 @@ export class Deck {
   }
   stop(keep) {
     clearTimeout(this.watch); clearTimeout(this.quiet); this.turn = null; this.volNote = null;
+    if (this.local) this.sdk.pause(); if (this.sdk) this.sdk.live = false;
     if (this.tapping) { this.tapping = false; this.on.tap(false); }
     const el = this.el; this.el = null;
     this.hls?.destroy(); this.hls = null;

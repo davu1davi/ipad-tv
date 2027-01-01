@@ -4,6 +4,7 @@ import { LOGOS } from './logos.js';
 import { TvLink, RemoteLink, rid, cleanCode } from './link.js';
 import { Follower, device } from './sync.js';
 import { Deck } from './players.js';
+import { Speaker } from './speaker.js';
 import { GameHost } from '../games/kit.js';
 import { follow, refresh, sky, WORDS, painter, moving, adopt } from './sky.js';
 import QR from '../vendor/qr.mjs';
@@ -34,6 +35,13 @@ const deck = new Deck({
   tap: on => { $('#tapnote').hidden = !on; $('#tapnote').textContent = deck.kind === 'sp' ? 'Tap play on the iPad once' : 'Tap the picture once for sound'; if (on) $('#tune').classList.add('off'); },
 });
 deck.saver = settings.saver;
+// On a computer, a phone's Spotify can sound right here. An iPad refuses to start it by itself, so there the phone's Spotify app plays.
+const speaker = MIRROR || device() !== 'Computer' ? null : deck.sdk = new Speaker({
+  token: () => link.send(spot, { t: 'sptok' }), ready: dev => { if (spot) link.send(spot, { t: 'spdev', id: dev }); },
+  state: m => { if (deck.own && deck.item) { if (m) deck.report({ ...m, art: webURL(m.art) }); pushSoon(); } },
+  ended: () => deck.own && next(true), tap: on => { if (on && !deck.own) return; $('#tapnote').hidden = !on; $('#tapnote').textContent = 'Click once to start the music'; }, problem: text => toast(text, '#ff5d5d'),
+});
+addEventListener('pointerdown', () => speaker?.touch());
 const host = new GameHost($('#cv'), {
   players: () => [...people.values()].filter(p => p.here),
   pad: (id, pad) => link.send(id, { t: 'pad', pad }),
@@ -124,7 +132,7 @@ function open(item) {
   closeOver();
   if (item.k === 'app') return launch(item);
   stageFor(item);
-  if (item.k !== 'game' && item.k !== 'scene') { remember(item); deck.app = spotOn(); if (item.uri === 'collection/tracks' && !deck.app) { toast('Open Couch on the phone with Spotify first', '#ff5d5d'); return goHome(); } deck.load(item); if (item.k === 'radio') $('#radio').hidden = false; osd(6000); }
+  if (item.k !== 'game' && item.k !== 'scene') { remember(item); deck.app = spotOn(); if (item.k === 'sp') speaker?.want(item.uri); if (item.uri === 'collection/tracks' && !deck.app) { toast('Open Couch on the phone with Spotify first', '#ff5d5d'); return goHome(); } deck.load(item); if (item.k === 'radio') $('#radio').hidden = false; osd(6000); }
   push();
 }
 const slim = i => (find(i.id) ? { id: i.id } : i);
@@ -145,6 +153,7 @@ function remember(item) { recent = [item, ...recent.filter(x => x.id !== item.id
 function next(ended) {
   if (MIRROR) return;
   if (!ended && deck.skip()) return;
+  if (!ended && deck.local && !queue.length) return speaker.next();
   if (!ended && deck.own && !queue.length) return link.send(spot, { t: 'spot', c: 'next' });
   const n = queue.shift();
   if (n) open(n); else goHome();
@@ -223,7 +232,7 @@ function state() {
   return {
     t: 'state', layer: over || layer, sleep: sleepAt, saver: settings.saver, city: settings.city, key: settings.ytKey,
     now: now && { id: now.id, k: now.k, t: d ? deck.title : now.t, s: now.s, c: now.c, playing: d ? deck.playing : true, pos: d ? deck.pos : 0, dur: d ? deck.dur : 0 },
-    sound, spot, own: deck.own && !!deck.item || undefined, tvName: device(), screens: [...screens.values()].map(({ id, name }) => ({ id, name })), helper: !!helper() || store.get('mark', '') === code, mark: !helper() && store.get('mark', '') === code || undefined, item: over === 'launch' ? $('#launch h1')?.textContent : undefined,
+    sound, spot, own: deck.own && !!deck.item && !deck.local || undefined, tvName: device(), screens: [...screens.values()].map(({ id, name }) => ({ id, name })), helper: !!helper() || store.get('mark', '') === code, mark: !helper() && store.get('mark', '') === code || undefined, item: over === 'launch' ? $('#launch h1')?.textContent : undefined,
     muted: deck.muted, vol: deck.vol, volNote: deck.volNote || undefined, tap: deck.tapping || undefined,
     queue: queue.map(q => ({ id: q.id, t: q.t, c: q.c })), people: [...people.values()].filter(p => p.here).map(({ id, name, color }) => ({ id, name, color })),
   };
@@ -244,7 +253,7 @@ function tellScreens() {
   const lists = JSON.stringify([mine, recent, spotItems]); if (lists !== sentLists) { sentLists = lists; toScreens({ t: 'lists', mine, recent, spot: spotItems }); }
   toScreens({ t: 'scr', layer, over, row: rows[at.r]?.id, c: at.c, now, item: over === 'launch' ? $('#launch').dataset.t : undefined, sky, saver: settings.saver, sound: soundName(), people: [...people.values()].filter(p => p.here).map(({ id, name, color }) => ({ id, name, color })) });
 }
-const syncMsg = () => (!deck.item ? { t: 'sync', sound } : { t: 'sync', sound, item: now, v: now?.k === 'yt' ? deck.videoId : undefined, playing: deck.away ? deck.playing : flowing && deck.playing, pos: deck.pos, dur: deck.dur, date: deck.date, at: Date.now(), jumps: deck.jumps, jumpTo: deck.jumpTo, app: deck.own ? spot : undefined, track: deck.track || undefined, muted: deck.muted });
+const syncMsg = () => (!deck.item ? { t: 'sync', sound } : { t: 'sync', sound, item: now, v: now?.k === 'yt' ? deck.videoId : undefined, playing: deck.away ? deck.playing : flowing && deck.playing, pos: deck.pos, dur: deck.dur, date: deck.date, at: Date.now(), jumps: deck.jumps, jumpTo: deck.jumpTo, app: deck.own ? spot : undefined, local: deck.local || undefined, track: deck.track || undefined, muted: deck.muted });
 const tellPlayers = () => { if (MIRROR) return; const to = players(); if (!to.length) return; const m = syncMsg(); for (const id of to) link.send(id, m); };
 setInterval(() => { // an advert or a stall here should hold the others too
   if (MIRROR || !deck.item) return; const p = deck.pos, moved = Math.abs(p - lastPos) > .02; lastPos = p; stuck = moved ? 0 : stuck + 1;
@@ -337,11 +346,12 @@ function hear(who, m) {
   wakeUp(); if (people.has(who.id)) presser = who.id;
   switch (m.t) {
     case 'spot': {
-      if (!m.on) { if (spot !== who.id) return; spot = null; spotItems = []; if (deck.own) goHome(); } else { if (spot !== who.id) say('connected Spotify'); spot = who.id; if (Array.isArray(m.items)) spotItems = m.items.slice(0, 41).map(valid).filter(i => i?.k === 'sp'); }
+      if (!m.on) { if (spot !== who.id) return; spot = null; spotItems = []; if (deck.own) goHome(); speaker?.close(); } else { if (spot !== who.id) say('connected Spotify'); spot = who.id; if (Array.isArray(m.items)) spotItems = m.items.slice(0, 41).map(valid).filter(i => i?.k === 'sp'); if (m.web) speaker?.start(who.id); }
       if (layer === 'home') drawRows(); return push();
     }
+    case 'sptok': if (who.id === spot && typeof m.a === 'string') speaker?.give(m.a); return;
     case 'spk': if (who.id !== (deck.own ? spot : sound)) return; if (deck.own && m.t2 !== now?.id) return;
-      for (const k of ['s', 'art']) if (typeof m[k] !== 'string') delete m[k]; m.t = typeof m.title === 'string' ? m.title.slice(0, 160) : ''; m.s = (m.s || '').slice(0, 160); m.art = webURL(m.art); delete m.now; if (m.over) { toast(m.over === true ? 'Finished' : m.over, '#ff5d5d'); return next(true); } return deck.report(m);
+      for (const k of ['s', 'art']) if (typeof m[k] !== 'string') delete m[k]; m.t = typeof m.title === 'string' ? m.title.slice(0, 160) : ''; m.s = (m.s || '').slice(0, 160); m.art = webURL(m.art); delete m.now; if (m.over) { toast(m.over === true ? 'Finished' : m.over, '#ff5d5d'); return next(true); } return deck.local ? undefined : deck.report(m);
     case 'key': return key(m.k, who);
     case 'g': return host.input(who, m);
     case 'react': return float(String(m.e).slice(0, 8));
@@ -359,9 +369,9 @@ function command({ c, v, to: m2 }, say) {
   if (c === 'toggle') { deck.toggle(); osd(); }
   else if (c === 'rel') { deck.seek(deck.pos + (+v || 0)); osd(); }
   else if (c === 'seek') { deck.seek(+v || 0); osd(); }
-  else if (c === 'mute' && deck.own) { deck.toggle(); osd(); }
+  else if (c === 'mute' && deck.own && !deck.local) { deck.toggle(); osd(); }
   else if (c === 'mute') { deck.mute(deck.tapping ? false : !deck.muted); toast(deck.muted ? 'Muted' : 'Sound on'); }
-  else if (c === 'vol' && deck.own) deck.volume(deck.vol);
+  else if (c === 'vol' && deck.own && !deck.local) deck.volume(deck.vol);
   else if (c === 'vol') { deck.volume(m2 != null ? +m2 || 0 : deck.vol + (+v || 0)); host.level(deck.vol); toast(`Volume ${deck.vol}%`, '#f4f4f5', 'vol'); push(); }
   else if (c === 'next') next(false);
   else if (c === 'stop') goHome();

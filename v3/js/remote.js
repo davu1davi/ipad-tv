@@ -44,16 +44,23 @@ function status(s) {
 }
 function hear(m) {
   if (m.t === 'you') { offerSpotify(); const k = store.get('ytKeyNew', ''); if (k) { send({ t: 'set', k: 'ytKey', v: k }); store.set('ytKeyNew', ''); note('YouTube search is on'); } me = m; document.documentElement.style.setProperty('--me', m.color); }
-  else if (m.t === 'state') { if (away) { away = ''; $('#status').textContent = 'Connected'; } state = m; drawAway(); stateAt = Date.now(); drawNow(); if (tab === 'more') drawMore(); else moreKey = ''; }
+  else if (m.t === 'state') { if (state && player.cur && state.sound !== m.sound) setTimeout(() => player.move(), 50); if (away) { away = ''; $('#status').textContent = 'Connected'; } state = m; drawAway(); drawAllow(); stateAt = Date.now(); drawNow(); if (tab === 'more') drawMore(); else moreKey = ''; }
   else if (m.t === 'mine') { mine = m.items; if (tab === 'watch') drawWatch(); }
   else if (m.t === 'pad') showPad(m.pad);
   else if (m.t === 'connect') spotify.connected() ? offerSpotify() : connectSpotify();
   else if (m.t === 'sync') { if (spotify.connected()) player.follow(m.app === id ? m : {}); earSync(m); }
+  else if (m.t === 'sptok') spotify.pass().then(a => a && send({ t: 'sptok', a })).catch(() => {});
+  else if (m.t === 'spdev') { webDev = m.id || null; for (const ok of webWait.splice(0)) ok(webDev); }
   else if (m.t === 'spot') player.next();
   else if (m.t === 'beep') { if (ears) synth.beep(...m.a); }
   else if (m.t === 'noise') { if (ears) synth.hiss(m); }
 }
 
+let notNow = false;
+function drawAllow() { // signed in before Couch could ask for this
+  const on = spotify.connected() && !spotify.canStream() && state?.tvName === 'Computer' && !notNow, box = $('#allow'); if (box.hidden === !on) return; box.hidden = !on; if (!on) return;
+  box.replaceChildren(h('b', {}, 'Play Spotify on the computer'), h('p', {}, 'Spotify asks for your OK once. After that the music comes out of the computer.'), h('div.duo', {}, h('button.soft.lead', { onclick: connectSpotify }, 'Allow'), h('button.soft', { onclick: () => { notNow = true; drawAllow(); } }, 'Not now')));
+}
 function drawAway() {
   const box = $('#away'), on = !!away; box.hidden = !on; if (!on) return;
   box.replaceChildren(h('b', {}, state?.mark ? 'One tap on the iPad' : `${away} is on the iPad`), h('p', {}, state?.mark ? `When ${away} is open, tap Couch in Safari's Favorites. Then this phone takes over.` : `Use it by touch there. To come back, tap Safari's back arrow and this phone reconnects.`));
@@ -88,13 +95,17 @@ $('#ear').onclick = () => { const go = !(mineSound() && ears); listen(go); note(
 
 // ---------- this person's own Spotify ----------
 let library = [], libraryAt = 0;
+// On a computer the Couch page is the speaker. It tells us its name on Spotify once it is ready.
+let webDev = null, webWait = [];
+const webReady = () => (webDev || !spotify.canStream() ? webDev : new Promise(ok => { webWait.push(ok); setTimeout(() => ok(null), 7000); }));
 const player = new spotify.Player({
+  where: () => ({ tv: (state?.sound || 'tv') === 'tv', computer: state?.tvName === 'Computer', web: state?.tvName === 'Computer' ? webReady : null }),
   tell: ({ t, ...m }) => send({ t: 'spk', title: t, t2: player.cur, ...m }),
   asleep: item => drawWake(item), problem: text => { note(text); if (!spotify.connected()) forgetSpotify(); }, quiet: () => synth.rest(true),
 });
 async function offerSpotify() { // tell the TV whose Spotify it can use, and what is in it
   if (!spotify.connected()) return;
-  send({ t: 'spot', on: true, items: library.length ? library : undefined });
+  send({ t: 'spot', on: true, web: spotify.canStream(), items: library.length ? library : undefined });
   if (Date.now() - libraryAt < 6e5) return; libraryAt = Date.now();
   try { library = await spotify.library(); send({ t: 'spot', on: true, items: library }); if (tab === 'watch') drawWatch(); } catch (e) { libraryAt = 0; note(e.why ? e.message : 'No connection to Spotify'); if (e.why === 'signin') forgetSpotify(); }
 }
@@ -261,7 +272,7 @@ function drawMore() {
   const pick = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { if (pick.files[0]) sendPhoto(pick.files[0]); pick.value = ''; } });
   $('#tab-more').replaceChildren(...[
     h('div.duo', {}, h('button.soft', { onclick: () => pick.click() }, icon('photo', 22), 'Send a photo'), h('button.soft', { onclick: addPhone }, icon('plus', 20), 'Add a phone')), pick,
-    h('h3', {}, 'Spotify'), ...(spotify.connected() ? [h('p', {}, 'Connected. Your playlists are under Watch and on the TV. Music plays through the Spotify app on your phone, even with the screen off.'), h('div.duo', {}, h('button.soft', { onclick: chooseDevice }, 'Choose where'), h('button.soft', { onclick: () => { forgetSpotify(); note('Spotify disconnected'); } }, 'Disconnect')), h('div', { id: 'spdev' })]
+    h('h3', {}, 'Spotify'), ...(spotify.connected() ? [h('p', {}, 'Connected. Your playlists are under Watch and on the TV. ' + (state?.tvName === 'Computer' ? spotify.canStream() ? 'Music comes out of the computer.' : 'Tap Disconnect, then connect again, to hear it on the computer.' : 'Music plays through the Spotify app on your phone, even with the screen off.')), h('div.duo', {}, h('button.soft', { onclick: chooseDevice }, 'Choose where'), h('button.soft', { onclick: () => { forgetSpotify(); note('Spotify disconnected'); } }, 'Disconnect')), h('div', { id: 'spdev' })]
       : [h('p', {}, 'Bring your own playlists and liked songs, and play whole songs. Needs Premium and a one-time setup.'), h('a.soft', { href: '../spotify.html' + (store.get('spId', '') ? '?go' : '') }, 'Connect Spotify')]),
     h('h3', {}, 'Where the sound comes out'), seg([[s.tvName || 'TV', 'tv'], ['This phone', id], ...(s.screens || []).map(x => [x.name, x.id])], s.sound || 'tv', v => { if (v === id) listen(true); else { ears = false; stopEars(); set('sound', v); } }), h('p', {}, 'Netflix, Disney+ and other copy-protected apps always sound on the iPad. For those, connect the iPad to the car by Bluetooth.'),
     s.sound === id && [h('p', {}, 'Voices not matching the lips? Nudge the sound.'), h('div.trim', {}, h('button.soft', { onclick: () => nudgeSound(.05) }, 'Earlier'), h('b', {}, trim ? `${trim > 0 ? '+' : '−'}${Math.abs(trim).toFixed(2)} s` : 'In step'), h('button.soft', { onclick: () => nudgeSound(-.05) }, 'Later'))],

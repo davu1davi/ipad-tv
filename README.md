@@ -18,7 +18,7 @@ It is a static site: put the folder on any HTTPS host. The only build step is `n
 
 **Sound on a phone.** The phone plays the same item in step while the screens stay silent. Copy-protected sites such as Netflix can't be mirrored or moved to the phone.
 
-**Spotify.** `spotify.html` connects a person's own account (their own Client ID, PKCE, no secret). Tokens stay in that phone's browser. The phone starts and follows playback in the Spotify app (`v3/js/spotify.js`); the TV shows the song. `spotify.html` must keep its address, because it is registered with Spotify.
+**Spotify.** `spotify.html` connects a person's own account (their own Client ID, PKCE, no secret). The sign-in stays in that phone's browser. When Couch runs on a computer, `v3/js/speaker.js` plays the music there with Spotify's Web Playback SDK, using a one-hour pass from the phone over the encrypted link. The phone starts and follows playback in the Spotify app (`v3/js/spotify.js`); the TV shows the song. `spotify.html` must keep its address, because it is registered with Spotify.
 
 **App control.** Streaming sites refuse to run inside another page. `helper/couch.user.js` runs in Safari through the free Userscripts extension. The TV goes to the real site, the helper takes over the phone link there, and Home comes back. It only acts on the sites in its list, only after Couch opened them, and never types passwords.
 
