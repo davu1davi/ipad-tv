@@ -326,7 +326,7 @@ function onFollow() {
   const home = COUCH.test(MARK.home) ? MARK.home : 'https://davu1davi.github.io/ipad-tv/';
   if (!/(^|\.)netflix\.com$/.test(location.hostname)) return say('This works on Netflix only. Open Couch to see everything else.', 8000);
   let id; try { id = sessionStorage.getItem('couch.fid'); if (!id) sessionStorage.setItem('couch.fid', id = rid(10)); } catch { id = rid(10); }
-  let w = null, asked = '', askedAt = 0, hold = 0, off = [], quieted = null, gone = false, told = false, tapped = false;
+  let w = null, asked = '', askedAt = 0, hold = 0, off = [], quieted = null, gone = false, told = false, tapped = false, full = false;
   const path = u => { try { const x = new URL(u); return x.hostname.endsWith('netflix.com') && /^\/watch\/\d+$/.test(x.pathname) ? x.pathname : ''; } catch { return ''; } };
   const link = new RemoteLink(MARK.code, id, { name: 'iPad', screen: true }, {
     brokers: MARK.brokers,
@@ -342,9 +342,11 @@ function onFollow() {
     },
   });
   let base = [], jumped = false, flip = 0, settle = true, lead = 1.6, skipAt = 0, easing = 0, easeTo = 0, was = 0, stubborn = 0; // lead: how long a skip takes to load here
+  // Netflix keeps its own clock. Should the video on this iPad count from somewhere else, go by Netflix's.
+  let skew = 0, skewAt = 0; const spot = v => { if (Date.now() - skewAt > 1000 && !v.seeking && v.readyState > 2) { skewAt = Date.now(); try { const k = player().getCurrentTime() / 1000 - v.currentTime; skew = Math.abs(k) > 1.2 ? k : 0; } catch { skew = 0; } } return v.currentTime + skew; };
   const clock = () => Date.now() + (link.offset || 0), mid = a => [...a].sort((x, y) => x - y)[a.length >> 1], target = () => w.playing && base.length ? mid(base) + clock() / 1000 : w.pos;
   const video = () => [...document.querySelectorAll('video')].filter(v => v.duration > 0).sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
-  addEventListener('pointerup', e => { if (!e.isTrusted || tapped) return; tapped = true; try { (root.requestFullscreen || root.webkitRequestFullscreen)?.call(root)?.catch?.(() => {}); } catch {} }, true);
+  addEventListener('pointerup', e => { if (!e.isTrusted) return; tapped = true; if (w && video()) { const c = s => `${s / 60 | 0}:${String(Math.floor(s % 60)).padStart(2, '0')}`; say(`Main screen ${c(target())}, this iPad ${c(spot(video()))}`, 6000); } if (!document.fullscreenElement && !document.webkitFullscreenElement && !full) try { full = true; (root.requestFullscreen || root.webkitRequestFullscreen)?.call(root)?.catch?.(() => {}); } catch {} }, true);
   say('Looking for the main screen', 0);
   // Netflix's own player. It can hold several: trailers, and the next episode getting ready. We want the one for this address.
   const player = () => { try {
@@ -373,17 +375,17 @@ function onFollow() {
     if (!v) { if (asked === want && now - askedAt > (document.querySelector('.watch-video video, video[src^="blob:"]') ? 30000 : 9000)) { askedAt = now + 1e9; say('Tap Couch in Favorites once more when it opens', 0); setTimeout(() => location.reload(), 1200); } else if (!asked && told !== 'who') { told = 'who'; say("Choose who's watching, if it asks", 9000); } return; }
     if (v !== quieted) { quieted = v; v.muted = true; off = []; settle = true; easing = 0; } // one sound in the car: the main screen's
     const ready = !v.seeking && v.readyState > 2, pace = x => { if (v.playbackRate !== x) v.playbackRate = x; }, calmly = () => { easing = 0; off = []; pace(1); };
-    const leap = to => { calmly(); skipAt = now; settle = true; hold = now + 400; skip(v, to - v.currentTime); };
-    if (jumped) { jumped = false; if (Math.abs(v.currentTime - target()) > 1 && way === 0) return leap(w.playing ? target() + lead : w.pos); calmly(); }
+    const leap = to => { calmly(); skipAt = now; settle = true; hold = now + 400; skip(v, to - spot(v)); };
+    if (jumped) { jumped = false; if (Math.abs(spot(v) - target()) > 1 && way === 0) return leap(w.playing ? target() + lead : w.pos); calmly(); }
     if (!w.playing) { // a hiccup over there is not a pause yet
       if (now - flip < 250 || now < hold) return; calmly(); settle = true;
-      if (!v.paused) { v.pause(); hold = now + 300; } else if (ready && way === 0 && Math.abs(v.currentTime - w.pos) > 1.5) { hold = now + 2000; leap(w.pos); }
+      if (!v.paused) { v.pause(); hold = now + 300; } else if (ready && way === 0 && Math.abs(spot(v) - w.pos) > 1.5) { hold = now + 2000; leap(w.pos); }
       return;
     }
     if (told !== 'on') { told = 'on'; say('In step with the main screen, sound comes from there' + (tapped ? '' : '. Tap once for full screen'), 5000); }
     if (now < hold) return;
     if (!ready) { if (skipAt && now - skipAt > 8000) skipAt = 0; if (v.paused && !skipAt) { hold = now + 900; v.play().catch(() => say('Tap the screen once to start', 6000)); } return; }
-    const d = v.currentTime - target(); // above zero: we are ahead
+    const d = spot(v) - target(); // above zero: we are ahead
     if (skipAt) { // it has loaded: learn how long that took, for the next skip
       if (now - skipAt < 12000 && Math.abs(d) < 8) lead = Math.max(.5, Math.min(5, d < 0 ? lead - d + .25 : lead - Math.max(0, d - .5) * .5)); skipAt = 0;
     }

@@ -167,8 +167,8 @@ export class Deck {
   }
   fitYT() { // YouTube picks quality from the player's size, so data saver makes it small and scales it up
     if (this.mini) return;
-    const box = $('#ytbox'), w = innerWidth, s = this.saver && w > 900 ? w / 854 : 1;
-    Object.assign(box.style, { width: w / s + 'px', height: innerHeight / s + 'px', transform: `scale(${s})` });
+    const box = $('#ytbox'), w = document.body.clientWidth, s = this.saver && w > 900 ? w / 854 : 1;
+    Object.assign(box.style, { width: w / s + 'px', height: document.body.clientHeight / s + 'px', transform: `scale(${s})` });
   }
   async twitch(item, turn) {
     await loadTwitch(); if (this.turn !== turn) return;

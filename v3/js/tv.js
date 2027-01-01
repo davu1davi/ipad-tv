@@ -301,8 +301,15 @@ const spotOn = () => !!(spot && people.get(spot)?.here);
 function tellScreens() {
   if (MIRROR || !screens.size) return;
   const lists = JSON.stringify([mine, recent, spotItems, sites]); if (lists !== sentLists) { sentLists = lists; toScreens({ t: 'lists', mine, recent, spot: spotItems, sites }); }
-  toScreens({ t: 'scr', layer, over, row: rows[at.r]?.id, c: at.c, now, item: over === 'launch' ? $('#launch').dataset.t : undefined, sky, saver: settings.saver, sound: soundName(), people: [...people.values()].filter(p => p.here).map(({ id, name, color }) => ({ id, name, color })) });
+  toScreens({ t: 'scr', ver: VERSION, w: innerWidth, h: innerHeight, layer, over, row: rows[at.r]?.id, c: at.c, now, item: over === 'launch' ? $('#launch').dataset.t : undefined, sky, saver: settings.saver, sound: soundName(), people: [...people.values()].filter(p => p.here).map(({ id, name, color }) => ({ id, name, color })) });
 }
+// Scrolled by hand here: the other screens scroll along.
+let handAt = -1e9, rollTimer; for (const e of ['wheel', 'touchmove']) addEventListener(e, () => (handAt = performance.now()), { passive: true });
+$('#rows').addEventListener('scroll', e => {
+  if (MIRROR || !screens.size || rollTimer || performance.now() - handAt > 900) return; const el = e.target;
+  rollTimer = setTimeout(() => { rollTimer = 0; toScreens(el.id === 'rows' ? { t: 'roll', y: el.scrollTop } : { t: 'roll', r: [...$('#rows').children].indexOf(el.parentElement), x: el.scrollLeft }); }, 50);
+}, true);
+if (!MIRROR) addEventListener('resize', () => setTimeout(tellScreens, 120));
 const syncMsg = () => (!deck.item ? { t: 'sync', sound } : { t: 'sync', sound, item: now, v: now?.k === 'yt' ? deck.videoId : undefined, playing: deck.away ? deck.playing : flowing && deck.playing, pos: deck.pos, dur: deck.dur, date: deck.date, at: Date.now(), jumps: deck.jumps, jumpTo: deck.jumpTo, app: deck.own ? spot : undefined, local: deck.local || undefined, track: deck.track || undefined, muted: deck.muted });
 const tellPlayers = () => { if (MIRROR) return; const to = players(); if (!to.length) return; const m = syncMsg(); for (const id of to) link.send(id, m); };
 setInterval(() => { // an advert or a stall here should hold the others too
@@ -321,17 +328,29 @@ const sendMine = id => { const m = { t: 'mine', items: mine, sites }; id ? link.
 
 // ---------- listening to the remotes ----------
 // This page is the second screen: it takes orders from the main one and plays the same thing, in step.
+// It lays everything out at the main screen's size and then scales that to fit, so each tile sits in the same spot on both.
+let size = null;
+function fit(w, h) {
+  size = w > 200 && h > 200 && w < 9000 && h < 9000 ? { w, h } : null; const r = document.documentElement, b = document.body.style, put = (k, v) => r.style.setProperty(k, v);
+  r.classList.toggle('fit', !!size); if (!size) { for (const k of ['--w', '--h', '--by', '--bx', '--t', '--r', '--b', '--l']) r.style.removeProperty(k); b.cssText = ''; return; }
+  const k = Math.min(innerWidth / w, innerHeight / h), x = (innerWidth - w * k) / 2, y = (innerHeight - h * k) / 2;
+  put('--w', w / 100 + 'px'); put('--h', h / 100 + 'px'); put('--bx', x / k + 'px'); put('--by', y / k + 'px'); for (const s of ['--t', '--r', '--b', '--l']) put(s, '0px');
+  Object.assign(b, { width: w + 'px', height: h + 'px', left: x + 'px', top: y + 'px', transform: `scale(${k})` });
+}
+function fitTo(w, h) { if (size && size.w === w && size.h === h) return; fit(w, h); if (rows.length) focus(at.r, at.c, true); }
+if (MIRROR) addEventListener('resize', () => { if (size) { fit(size.w, size.h); focus(at.r, at.c, true); } });
 function mirrorLink() {
   const id = store.get('screenId') || rid(10); store.set('screenId', id);
-  const l = new RemoteLink(code, id, { name: device(), screen: true }, {
+  const l = new RemoteLink(code, id, { name: device(), screen: true, ver: VERSION }, {
     state: s => mirrorNote(s), rtt: () => {},
     film: s => { const v = $('#mir'); v.srcObject = s; v.play().catch(() => {}); },
     message(m) {
       if (m.t === 'sync') { deck.hush(m.sound !== id); follower.set(m); follower.mirror(m); }
       else if (m.t === 'cast') castIn(m);
       else if (m.t === 'scr') { beside = ''; if (cast) castOff(); mirrorScreen(m); }
-      else if (m.t === 'state' && m.layer === 'ext') alongside(m);
+      else if (m.t === 'state' && m.layer === 'ext') { if (size) fit(); alongside(m); } // its own buttons, at full size
       else if (m.t === 'lists') { mine.splice(0, mine.length, ...m.mine); sites.splice(0, sites.length, ...(m.sites || [])); recent = m.recent; spotItems = m.spot || []; drawRows(); }
+      else if (m.t === 'roll') (m.y != null ? $('#rows') : $('#rows').children[m.r]?.lastChild)?.scrollTo({ [m.y != null ? 'top' : 'left']: m.y ?? m.x, behavior: 'instant' });
       else if (m.t === 'toast') toast(m.text, m.color, m.key);
       else if (m.t === 'react') float(m.e);
       else if (m.t === 'beep') host.beep(...m.a);
@@ -379,6 +398,8 @@ function alongside(m) {
   el.replaceChildren(h('h1', {}, 'Opening here too'), tip); setTimeout(() => beside === 'x' + u && go(), 2500);
 }
 function mirrorScreen(m) {
+  if (m.ver > VERSION) catchUp();
+  fitTo(m.w, m.h);
   $('#mirror').hidden = true; adopt(m.sky); if (m.sky) $('#weather').textContent = [m.sky.place, `${m.sky.temp}° ${WORDS(m.sky.code, m.sky.day).toLowerCase()}`].filter(Boolean).join(', ');
   deck.saver = m.saver; $('#ears').textContent = m.sound;
   const crowd = JSON.stringify(m.people); if (crowd !== drawWho.last) { drawWho.last = crowd; people.clear(); for (const p of m.people) people.set(p.id, { ...p, here: true }); drawWho(); }
