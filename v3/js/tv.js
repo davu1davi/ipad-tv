@@ -323,7 +323,7 @@ function alongside(m) {
   if (m.ext !== 'Netflix' || !m.watch) return;
   const u = /^https:\/\/www\.netflix\.com\/watch\/\d+$/.test(m.watch.u) ? m.watch.u : '', ready = store.get('fmark', '') === code; if (beside === 'x' + u) return; beside = 'x' + u;
   const pad = device() !== 'Computer', el = $('#launch'); over = 'launch'; el.hidden = false; $('#mirror').hidden = true; el.style.setProperty('--c', '#d40914');
-  const went = () => { try { return sessionStorage.getItem('couch.went') === u; } catch {} }, go = () => { try { sessionStorage.setItem('couch.went', u); } catch {} location.href = u; };
+  const went = () => { try { return sessionStorage.getItem('couch.went') === u; } catch {} }, go = () => { try { sessionStorage.setItem('couch.went', u); } catch {} const w = m.watch, t = Math.max(0, Math.round(w.pos + (w.playing ? (Date.now() + (link.offset || 0) - w.at) / 1000 : 0) + 3)); location.href = `${u}?no_ul=1${t > 5 ? '&t=' + t : ''}#no_ul`; }; // no_ul is Netflix's own way to say: stay in Safari, don't open the app
   if (!pad) return el.replaceChildren(h('h1', {}, 'Netflix'), h('p', {}, "Netflix can't be mirrored to this computer. An iPad can play along."));
   if (!ready) return el.replaceChildren(h('h1', {}, 'Netflix'), h('p', {}, 'This iPad can play the same show along with the main screen. It needs setting up once.'), h('a.go', { href: 'setup.html' }, 'Set up this iPad'));
   if (!u) return el.replaceChildren(h('h1', {}, 'Netflix'), h('p', {}, 'Pick something on the main screen. It opens here too.'));
