@@ -20,6 +20,9 @@ const asked = cleanCode(new URLSearchParams(location.search).get('tv'));
 let code = asked || cleanCode(store.get('tv', '')), name = store.get('name', '');
 $('#code').value = code; $('#name').value = name;
 if (asked) $('#join h1').textContent = 'What should the TV call you?';
+if (asked && Math.min(screen.width, screen.height) >= 600) { // an iPad scanned the code: it may want to be a screen instead
+  $('#asscreen').hidden = false; $('#asscreen').onclick = () => { const u = new URL('index.html' + location.search, location.href); u.searchParams.delete('tv'); u.searchParams.set('c', asked); location.href = u; };
+}
 $('#join').onsubmit = e => {
   e.preventDefault();
   const c = cleanCode($('#code').value); if (c.length !== 6) { $('#joinnote').textContent = 'The code has 6 letters and numbers. It is on the TV screen.'; return; }
@@ -283,7 +286,7 @@ function drawMore() {
       : [h('p', {}, 'Bring your own playlists and liked songs, and play whole songs. Needs Premium and a one-time setup.'), h('a.soft', { href: '../spotify.html' + (store.get('spId', '') ? '?go' : '') }, 'Connect Spotify')]),
     h('h3', {}, 'Where the sound comes out'), seg([[s.tvName || 'TV', 'tv'], ['This phone', id], ...(s.screens || []).map(x => [x.name, x.id])], s.sound || 'tv', v => { if (v === id) listen(true); else { ears = false; stopEars(); set('sound', v); } }), h('p', {}, `Netflix, Disney+ and other copy-protected apps always sound on the ${tvIs()}. For those, connect the ${tvIs()} to the car by Bluetooth or cable.`),
     s.sound === id && [h('p', {}, 'Voices not matching the lips? Nudge the sound.'), h('div.trim', {}, h('button.soft', { onclick: () => nudgeSound(.05) }, 'Earlier'), h('b', {}, trim ? `${trim > 0 ? '+' : '−'}${Math.abs(trim).toFixed(2)} s` : 'In step'), h('button.soft', { onclick: () => nudgeSound(-.05) }, 'Later'))],
-    h('h3', {}, 'Second screen'), h('p', {}, (s.screens || []).length ? `Mirroring now: ${s.screens.map(x => x.name).join(', ')}` : 'Open this link on a computer or another iPad and it shows the same thing.'), h('button.soft', { onclick: shareScreen }, 'Send the link'),
+    h('h3', {}, 'Second screen'), h('p', {}, (s.screens || []).length ? `Mirroring now: ${s.screens.map(x => x.name).join(', ')}` : 'Open this link on an iPad or another computer and it shows the same thing by itself.'), h('button.soft', { onclick: shareScreen }, 'Send the link'),
     !todo && control,
     h('h3', {}, 'Data saver'), seg([['On', true], ['Off', false]], s.saver, v => set('saver', v)), h('p', {}, 'On keeps video around 480p, which suits a hotspot. It applies to the next thing you play.'),
     h('h3', {}, 'Sleep timer'), seg([['Off', 0], ['15', 15], ['30', 30], ['60', 60], ['90', 90]], s.sleep ? -1 : 0, v => cmd('sleep', v)), s.sleep ? h('p', {}, `The TV sleeps at ${new Date(s.sleep).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`) : '',
@@ -303,7 +306,7 @@ function addPhone() {
 $('#plus').append(icon('plus', 20)); $('#plus').onclick = addPhone;
 function nudgeSound(d) { buzz(); trim = Math.round(Math.max(-1.5, Math.min(1.5, trim + d)) * 100) / 100; store.set('trim', trim); drawMore(); }
 async function shareScreen() {
-  const u = new URL('index.html', location.href); u.search = '?screen=' + code; u.hash = '';
+  const u = new URL('../', location.href); u.search = '?c=' + code; u.hash = '';
   try { if (navigator.share) return await navigator.share({ title: 'Couch, second screen', url: u.href }); } catch (e) { if (e.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(u.href); note('Link copied'); } catch { note('Open Couch there and type ' + code); }
 }

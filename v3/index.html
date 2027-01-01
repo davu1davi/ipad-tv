@@ -24,7 +24,8 @@ if (location.hostname === 'raw.githack.com') {
 <link rel="manifest" href="tv.webmanifest">
 <script>
 // A phone that opens this page probably wants to be a remote.
-if (Math.min(screen.width, screen.height) < 600 && !/[?&](tv|screen)/.test(location.search)) location.replace('remote.html');
+// One link for everything: a phone that opens it becomes a remote, anything bigger a screen.
+if (Math.min(screen.width, screen.height) < 600 && !/[?&](tv|screen)/.test(location.search)) location.replace('remote.html' + location.search.replace(/([?&])c=/, '$1tv='));
 </script>
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/tv.css">

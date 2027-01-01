@@ -21,7 +21,11 @@ export class Follower {
       const it = s.v ? { ...s.item, v: s.v, list: undefined } : { ...s.item };
       if (s.dur) it.start = Math.max(0, this.target());
       this.opt.load?.(s.item); d.load(it);
-    } else if (s.jumps !== this.jumps) { this.jumps = s.jumps; if (['sp'].includes(d.kind)) d.seek(s.jumpTo); else { this.drift = []; this.quick = true; this.hold = Date.now() + (d.kind === 'yt' ? 500 : 0); } }
+    } else if (s.jumps !== this.jumps) { // someone skipped: go there right away. Not our own error, so there is nothing to learn from it.
+      this.jumps = s.jumps; this.drift = []; this.quick = true; this.jumped = false; d.speed?.(1); clearTimeout(this.back);
+      if (d.kind === 'sp') d.seek(s.jumpTo);
+      else if (s.dur && d.started) { const on = s.playing ? this.lag : 0; d.seek(Math.max(0, (Math.abs(s.pos - s.jumpTo) > 3 ? s.jumpTo + (this.target() - s.pos) : this.target()) + on)); this.jumped = true; this.hold = Date.now() + 900; }
+    }
   }
   mirror(s) { // a screen that only shows the song: keep its title and clock right
     if (s.item && this.deck.away && this.deck.item) this.deck.report({ now: true, playing: s.playing, pos: s.dur ? this.target() : 0, dur: s.dur, ...s.track });

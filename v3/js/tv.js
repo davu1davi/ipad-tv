@@ -13,8 +13,10 @@ import QR from '../vendor/qr.mjs';
 let code = cleanCode(store.get('code', ''));
 if (code.length !== 6) store.set('code', code = rid(6));
 // A second screen: shows whatever the main one shows. It joins with the main screen's code and remembers it.
-const asked = cleanCode(new URLSearchParams(location.search).get('screen')); if (asked.length === 6 && asked !== code) store.set('mirror', asked);
+// The code sits in the main screen's address, so that very link opened anywhere else becomes a second screen by itself.
+const query = new URLSearchParams(location.search), asked = cleanCode(query.get('c') || query.get('screen')); if (asked.length === 6) store.set('mirror', asked === code ? '' : asked);
 const MIRROR = cleanCode(store.get('mirror', '')).length === 6; if (MIRROR) code = cleanCode(store.get('mirror'));
+{ const u = new URL(location.href); u.searchParams.delete('screen'); u.searchParams.delete('tv'); u.searchParams.set('c', code); history.replaceState(null, '', u.href.replace('tv=&', '')); }
 const settings = { saver: true, city: '', ytKey: '', ...store.get('settings', {}) };
 const gone = i => i.id !== 'scene:newyear'; // taken out; may still be in an old list
 const mine = store.get('mine', []).filter(gone);
@@ -216,7 +218,7 @@ async function launch(item) {
 function showPair() {
   over = 'pair';
   if (!MIRROR) setTimeout(tellScreens);
-  $('#pair').replaceChildren(qr(), h('div', {}, h('h1', {}, 'Add another phone'), h('p', {}, 'Scan with the camera, or open ', h('b', {}, remoteURL().replace(/^https?:\/\//, '')), ' and type'), h('p.code', {}, code), h('p', {}, 'For a second screen, open Couch on it and type the same code there.')));
+  $('#pair').replaceChildren(qr(), h('div', {}, h('h1', {}, 'Add another phone'), h('p', {}, 'Scan with the camera, or open ', h('b', {}, remoteURL().replace(/^https?:\/\//, '')), ' and type'), h('p.code', {}, code), h('p', {}, 'Scan it with an iPad to make that a second screen. On a computer, open the link in the address bar here.')));
   $('#pair').hidden = false; push();
 }
 $('#pair').onclick = () => { if (MIRROR) return link.send({ t: 'key', k: 'back' }); closeOver(); push(); };
@@ -498,7 +500,7 @@ addEventListener('resize', () => { deck.fitYT(); host.resize(); });
 // ---------- start ----------
 $('#second').onsubmit = e => {
   e.preventDefault(); const c = cleanCode($('#scode').value); if (c.length !== 6 || c === code) return ($('#scode').value = '');
-  store.set('mirror', c); location.reload();
+  store.set('mirror', c); const u = new URL(location.href); u.searchParams.set('c', c); location.replace(u);
 };
 function powerOn(own) { // own: started by itself, without anyone touching this screen
   const p = $('#power'); if (!p || p.classList.contains('go')) return; $('#second')?.remove();

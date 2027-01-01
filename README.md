@@ -14,7 +14,7 @@ It is a static site: put the folder on any HTTPS host. The only build step is `n
 
 **How they connect.** Phones and TV find each other through public MQTT relays with every message encrypted, then switch to a direct WebRTC link. If a direct link isn't possible, the relay keeps working.
 
-**Second screen.** Open the same page on another device and type the first one's code (or use the link from the phone's More tab). Both screens play the same item themselves, kept in step by a shared clock (`v3/js/sync.js`); games are sent as live video.
+**Second screen.** The main screen's address carries its code (`?c=CODE`). Open that same link on another iPad or computer and it becomes a second screen; on a phone it becomes a remote. Both screens play the same item themselves, kept in step by a shared clock (`v3/js/sync.js`); games are sent as live video.
 
 **Sound on a phone.** The phone plays the same item in step while the screens stay silent. Copy-protected sites such as Netflix can't be mirrored or moved to the phone.
 
