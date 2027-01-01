@@ -36,7 +36,7 @@ export default function sketch(host) {
       guesses.slice(-7).forEach((q, i) => host.text(`${q.n}: ${q.w}`.slice(0, 22), x + s * 1.333 + 20, y + 30 + i * 34, 18, q.c, 'left', 'Geist', 700));
       if (phase === 'show') host.text(done, W / 2, H - 34, 26, '#ffc53d');
     },
-    resize() { dirty = true; }, join() { if (phase === 'draw') { if (solo && seats().length > 1) round(); else pads(); } },
+    resize() { dirty = true; }, redraw() { dirty = true; }, join() { if (phase === 'draw') { if (solo && seats().length > 1) round(); else pads(); } },
     left(p) { if (phase === 'draw') round(); },
     input(p, m) {
       if (m.b === 'exit') return host.api.exit();

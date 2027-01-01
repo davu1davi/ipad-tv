@@ -133,6 +133,17 @@ export const ROWS = [
   ] },
 ];
 export const SHELVES = ROWS.filter(r => !r.extra);
+// Websites people add themselves. They sit at the end of Apps.
+const TINTS = ['#2f6fed', '#c2410c', '#0f8a6a', '#8b3dff', '#b3261e', '#0e7490', '#a21caf', '#4d7c0f'];
+export function website(text, name) {
+  const t = String(text || '').trim(); let u; try { u = new URL(/^https?:\/\//i.test(t) ? t : 'https://' + t); } catch { return null; }
+  if (!/^[a-z0-9.-]+$/i.test(u.hostname) || !(/[^.]\.[^.]/.test(u.hostname) || u.hostname === 'localhost') || u.username || u.password || u.href.length > 1000) return null;
+  const host = u.hostname.replace(/^www\./, ''), l = host.split('.'), word = (l.length > 2 && l.at(-1).length === 2 && l.at(-2).length <= 3 ? l.at(-3) : l.at(-2)) || host;
+  return { id: 'site:' + u.href, k: 'app', url: u.href, t: String(name || '').trim().slice(0, 30) || word[0].toUpperCase() + word.slice(1), s: host, c: TINTS[[...host].reduce((n, x) => n + x.charCodeAt(0), 0) % TINTS.length] };
+}
+// The sites where a phone can take over. Must match HOSTS in helper/helper.src.js; build.mjs checks it.
+export const DRIVEN = ['netflix.com', 'youtube.com', 'spotify.com', 'disneyplus.com', 'hulu.com', 'primevideo.com', 'hbomax.com', 'max.com', 'peacocktv.com', 'paramountplus.com', 'tubitv.com', 'espn.com', 'crunchyroll.com', 'twitch.tv', 'tiktok.com'];
+export const driven = url => { const u = new URL(url), d = u.hostname; return u.protocol === 'https:' && (DRIVEN.some(x => d === x || d.endsWith('.' + x)) || d === 'tv.apple.com' || d === 'www.amazon.com' && u.pathname.startsWith('/gp/video/')) || d === 'localhost' && location.hostname === 'localhost'; };
 export const find = id => { for (const r of ROWS) for (const i of r.items) if (i.id === id) return i; };
 
 // ---- Free movies: the Internet Archive's search, public-domain titles only ----

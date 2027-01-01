@@ -7,6 +7,7 @@ const link = readFileSync(at('../v3/js/link.js'), 'utf8').split('// ---- A remot
 const all = readFileSync(at('../v3/js/link.js'), 'utf8').replace(/^export /gm, ''), follow = readFileSync(at('follow.src.js'), 'utf8'); // a second screen joins the way a phone does
 const src = readFileSync(at('helper.src.js'), 'utf8'), raw = 'https://raw.githubusercontent.com/davu1davi/ipad-tv/main/helper/couch.user.js';
 const hosts = src.match(/const HOSTS = \[(.*?)\]/)[1].match(/[\w.]+\.\w+/g).filter(h => !['apple.com', 'amazon.com'].includes(h));
+const same = readFileSync(at('../v3/js/catalog.js'), 'utf8').match(/const DRIVEN = \[(.*?)\]/)[1].match(/[\w.]+\.\w+/g); if (same.join() !== hosts.join()) throw new Error('DRIVEN in v3/js/catalog.js must list the same sites as HOSTS');
 const match = ['https://raw.githack.com/davu1davi/ipad-tv/*', 'https://davu1davi.github.io/ipad-tv/*', ...hosts.map(h => `https://*.${h}/*`), 'https://tv.apple.com/*', 'https://www.amazon.com/gp/video/*'];
 writeFileSync(at('couch.user.js'), `// ==UserScript==
 // @name         Couch

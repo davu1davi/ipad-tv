@@ -140,9 +140,8 @@ class Link {
     this.inQ = this.inQ.then(async () => {
       const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.slice(0, 12) }, this.key, data.slice(12));
       const { i, f, m } = JSON.parse(dec.decode(plain));
-      this.good = broker;
       if (this.seen.has(i)) return; // the same message also came through the other broker
-      this.seen.add(i);
+      this.seen.add(i); this.good = broker; // the quicker of the two
       if (this.seen.size > 600) this.seen = new Set([...this.seen].slice(-300));
       this.receive(f, m, false);
     }).catch(() => {}); // not ours, or damaged: ignore
@@ -204,7 +203,7 @@ export class TvLink extends Link {
     const n = p.n = rid(6), pc = p.pc = new RTCPeerConnection({ iceServers: ICE });
     p.ice = []; p.ready = false;
     const film = p.screen && this.on.film?.(); // games and scenes are sent to other screens as live video
-    if (film) for (const t of film.getTracks()) { t.contentHint = 'detail'; const s = pc.addTrack(t, film); try { const q = s.getParameters(); (q.encodings[0] ||= {}).maxBitrate = 5e6; s.setParameters(q).catch(() => {}); } catch {} }
+    if (film) for (const t of film.getTracks()) { t.contentHint = 'motion'; const s = pc.addTrack(t, film); try { const q = s.getParameters(); q.degradationPreference = 'maintain-framerate'; (q.encodings[0] ||= {}).maxBitrate = 5e6; s.setParameters(q).catch(() => {}); } catch {} }
     p.ch = pc.createDataChannel('main');
     p.fast = pc.createDataChannel('fast', { ordered: false, maxRetransmits: 0 });
     const got = m => { if (p.pc === pc) this.receive(p.id, m, true); };
@@ -276,7 +275,7 @@ export class RemoteLink extends Link {
     this.pc?.close(); this.n = n; this.ice = []; this.ready = false; this.direct = false;
     const pc = this.pc = new RTCPeerConnection({ iceServers: ICE });
     pc.onicecandidate = e => e.candidate && this.relay('tv', { t: '$ice', n, c: e.candidate.toJSON() });
-    pc.ontrack = e => this.on.film?.(e.streams[0] || new MediaStream([e.track]));
+    pc.ontrack = e => { try { e.receiver.jitterBufferTarget = 0; } catch {} this.on.film?.(e.streams[0] || new MediaStream([e.track])); };
     pc.ondatachannel = ({ channel }) => {
       const main = channel.label === 'main';
       this[main ? 'ch' : 'fast'] = channel;

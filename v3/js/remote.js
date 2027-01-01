@@ -1,6 +1,6 @@
 import { $, h, icon, store, clock, dark, webURL, drawQR, keepUp, VERSION } from './ui.js';
 import QR from '../vendor/qr.mjs';
-import { ROWS, SHELVES, find, movies, youtube, fromLink } from './catalog.js';
+import { ROWS, SHELVES, find, movies, youtube, fromLink, website } from './catalog.js';
 import { LOGOS } from './logos.js';
 import { Deck } from './players.js';
 import { Follower } from './sync.js';
@@ -8,7 +8,7 @@ import { Synth } from '../games/kit.js';
 import * as spotify from './spotify.js';
 import { RemoteLink, rid, cleanCode } from './link.js';
 
-let link, state = null, mine = [], me = { color: '#4da3ff' }, stateAt = 0;
+let link, state = null, mine = [], sites = [], me = { color: '#4da3ff' }, stateAt = 0;
 const id = store.get('id') || rid(10); store.set('id', id);
 const buzz = (n = 8) => navigator.vibrate?.(n);
 let noteTimer; const note = t => { const n = $('#note'); n.textContent = t; n.classList.add('on'); clearTimeout(noteTimer); noteTimer = setTimeout(() => n.classList.remove('on'), 2000); };
@@ -40,7 +40,7 @@ let lostTimer;
 const tvIs = () => (state?.tvName === 'Computer' ? 'computer' : 'iPad'); // what the TV is
 let away = ''; // the iPad went to a streaming site and waits for one tap there
 function status(s) {
-  if (s === 'moving' && state?.item && (state.mark || !state.helper)) away = state.item; // until the iPad speaks again
+  if (s === 'moving' && state?.item && (state.mark || !state.helper || state.hand)) away = state.item; // until the iPad speaks again
   const [text, color] = { connecting: ['Looking for the TV', '#ffc53d'], relay: ['Connected', '#3dd68c'], direct: ['Connected', '#3dd68c'], moving: ['Switching', '#ffc53d'], lost: ['Reconnecting', '#ff5d5d'] }[s];
   $('#status').textContent = away ? (state?.mark ? 'Waiting' : `On the ${tvIs()}`) : text; drawAway(); $('#status').style.setProperty('--s', color);
   clearTimeout(lostTimer); if (s === 'connecting') lostTimer = setTimeout(() => note('Is Couch open on the TV? Check the code too.'), 12000);
@@ -49,7 +49,7 @@ function status(s) {
 function hear(m) {
   if (m.t === 'you') { webDev = null; offerSpotify(); const k = store.get('ytKeyNew', ''); if (k) { send({ t: 'set', k: 'ytKey', v: k }); store.set('ytKeyNew', ''); note('YouTube search is on'); } me = m; document.documentElement.style.setProperty('--me', m.color); }
   else if (m.t === 'state') { if (state && player.cur && state.sound !== m.sound) setTimeout(() => player.move(), 50); if (away) { away = ''; $('#status').textContent = 'Connected'; } state = m; drawAway(); drawAllow(); stateAt = Date.now(); drawNow(); if (tab === 'more') drawMore(); else moreKey = ''; }
-  else if (m.t === 'mine') { mine = m.items; if (tab === 'watch') drawWatch(); }
+  else if (m.t === 'mine') { mine = m.items; sites = m.sites || []; if (tab === 'watch') drawWatch(); siteDone(); }
   else if (m.t === 'pad') showPad(m.pad);
   else if (m.t === 'connect') spotify.connected() ? offerSpotify() : connectSpotify();
   else if (m.t === 'sync') { if (spotify.connected()) player.follow(m.app === id ? m : {}); earSync(m); }
@@ -68,7 +68,7 @@ function drawAllow() { // signed in before Couch could ask for this
 }
 function drawAway() {
   const el = $('#away'), on = !!away, pc = tvIs() === 'computer'; el.hidden = !on; if (!on) return;
-  el.replaceChildren(h('b', {}, state?.mark ? `One ${pc ? 'click' : 'tap'} on the ${tvIs()}` : `${away} is on the ${tvIs()}`), h('p', {}, state?.mark ? `When ${away} is open, ${pc ? 'click Couch in your bookmarks bar' : "tap Couch in Safari's Favorites"}. Then this phone takes over.` : pc ? 'This phone reconnects when you go back. To control it from here, make it automatic under More.' : `Use it by touch there. To come back, tap Safari's back arrow and this phone reconnects.`));
+  el.replaceChildren(h('b', {}, state?.mark ? `One ${pc ? 'click' : 'tap'} on the ${tvIs()}` : `${away} is on the ${tvIs()}`), h('p', {}, state?.mark ? `When ${away} is open, ${pc ? 'click Couch in your bookmarks bar' : "tap Couch in Safari's Favorites"}. Then this phone takes over.` : state?.hand && pc ? 'Use the computer for this one. To come back, swipe right there with two fingers, or hold ⌘ and press [. This phone reconnects by itself.' : pc ? 'This phone reconnects when you go back. To control it from here, make it automatic under More.' : `Use it by touch there. To come back, tap Safari's back arrow and this phone reconnects.`));
 }
 
 // ---------- this phone as the speaker ----------
@@ -218,7 +218,7 @@ const play = item => {
   if (item.k === 'm3u') { send({ t: 'm3u', url: item.url }); return note('Adding those channels'); }
   send({ t: 'play', item: slim(item) }); note(item.k !== 'app' ? `Playing ${item.t}` : item.go && !state?.helper ? `${item.t} is on the TV` : state?.helper ? `Opening ${item.t}` : `Opening ${item.t}`); if (item.k === 'app') go('remote');
 };
-const slim = i => (find(i.id) || mine.some(m => m.id === i.id) ? { id: i.id } : i);
+const slim = i => (find(i.id) || [...mine, ...sites].some(m => m.id === i.id) ? { id: i.id } : i);
 const queue = item => { buzz(); send({ t: 'queue', item: slim(item) }); note(state?.now ? 'Added to up next' : `Playing ${item.t}`); };
 const canQueue = i => !['app', 'game', 'scene', 'm3u'].includes(i.k);
 let shelf = 'apps';
@@ -227,15 +227,36 @@ function card(i) {
   const art = i.art && webURL(i.art), shape = i.round ? '.round' : i.square ? '.square' : i.k === 'app' ? '.app' : '', drawn = art || i.logo || i.k === 'game';
   return h('div.card' + shape + (dark(i.c) ? '' : '.lit'), { style: { '--c': i.c } },
     h('button', { 'aria-label': i.t, onclick: () => play(i) }, h('span.pic', {}, i.logo ? mark(i.logo) : i.k === 'game' ? icon(i.g, 44) : h('span.word', {}, i.t), art && h('img', { src: art, alt: '', loading: 'lazy', onerror: e => e.target.remove() })), h('span.cap', {}, drawn || i.k === 'app' ? i.t : i.s || '')),
-    canQueue(i) && h('button.add', { 'aria-label': `Add ${i.t} to up next`, onclick: () => queue(i) }, icon('plus', 20)));
+    canQueue(i) && h('button.add', { 'aria-label': `Add ${i.t} to up next`, onclick: () => queue(i) }, icon('plus', 20)),
+    i.id.startsWith('site:') && h('button.add', { 'aria-label': `Change ${i.t}`, onclick: () => siteSheet(i) }, icon('sketch', 19)));
+}
+// Add a website to Apps, or change one. The TV keeps the list, so every phone sees it.
+let siteWait = null;
+function siteSheet(old) {
+  buzz(); const box = $('#addone'), put = (ph, val, more) => h('input', { placeholder: ph, value: val || '', 'aria-label': ph, autocomplete: 'off', autocapitalize: 'off', spellcheck: false, ...more });
+  const url = put('example.com', old?.url, { inputMode: 'url', 'aria-label': 'Address' }), name = put('Optional', old?.t, { maxLength: 30, autocapitalize: 'words', 'aria-label': 'Name' }), bad = h('p.bad', { role: 'alert' });
+  const tell = m => {
+    if (state?.layer === 'ext') return void (bad.textContent = 'Press Home first, then try again.');
+    clearTimeout(siteWait?.timer); siteWait = { text: m.gone ? 'Removed' : old ? 'Saved' : 'Added to Apps', url: m.gone ? '' : m.url, timer: setTimeout(() => { siteWait = null; note('No answer. Reload Couch on the big screen.'); }, 6000) };
+    send({ t: 'site', was: old?.id, ...m }); box.hidden = true; box.className = '';
+  };
+  box.className = 'sheet'; box.hidden = false;
+  box.replaceChildren(h('button.x', { 'aria-label': 'Close', onclick: () => { box.hidden = true; box.className = ''; } }, icon('x', 24)), h('h1', {}, old ? 'Change website' : 'Add a website'),
+    h('form', { onsubmit: e => { e.preventDefault(); const w = website(url.value, name.value); if (!w) return void (bad.textContent = 'That is not a website address. Try something like example.com'); document.activeElement?.blur(); tell({ url: w.url, name: w.t }); } },
+      h('label', {}, 'Address', url), h('label', {}, 'Name', name), bad, h('button.big', {}, old ? 'Save' : 'Add to Apps'), old && h('button.soft', { type: 'button', onclick: () => tell({ gone: true }) }, 'Remove from Apps')));
+  if (!old) url.focus();
+}
+function siteDone() {
+  if (!siteWait) return; const { text, url, timer } = siteWait; clearTimeout(timer); siteWait = null; note(text);
+  const i = sites.findIndex(x => x.url === url); if (i >= 0 && tab === 'watch' && shelf === 'apps') { const el = [...$('#grid').querySelectorAll('.card')].at(i - sites.length); for (const ms of [0, 60, 200]) setTimeout(() => el.scrollIntoView({ block: 'center' }), ms); } // cards only get their real height once they come into view
 }
 function drawWatch() {
-  const all = [SHELVES[0], ...(mine.length ? [{ id: 'mine', t: 'My list', items: mine }] : []), ...SHELVES.slice(1).map(r => (r.id === 'music' && library.length ? { ...r, items: library } : r))];
+  const all = [{ ...SHELVES[0], items: [...SHELVES[0].items, ...sites] }, ...(mine.length ? [{ id: 'mine', t: 'My list', items: mine }] : []), ...SHELVES.slice(1).map(r => (r.id === 'music' && library.length ? { ...r, items: library } : r))];
   if (!all.some(r => r.id === shelf)) shelf = 'apps';
   $('#chips').replaceChildren(...all.map(r => h('button' + (r.id === shelf ? '.on' : ''), { onclick: () => { shelf = r.id; drawWatch(); $('#tab-watch').scrollTop = 0; } }, r.t)));
   const row = all.find(r => r.id === shelf);
   $('#grid').className = row.items.every(i => i.round) ? 'three' : '';
-  $('#grid').replaceChildren(...row.items.map(card));
+  $('#grid').replaceChildren(...(row.id === 'apps' ? [h('button.soft.wide', { onclick: () => siteSheet() }, icon('plus', 20), 'Add a website')] : []), ...row.items.map(card));
 }
 
 // ---------- search ----------
@@ -264,7 +285,7 @@ async function search(q) {
   const me = ++run, box = $('#results'); if (!q) return hints();
   const linked = fromLink(q);
   if (linked) return box.replaceChildren(h('h3', {}, linked.k === 'm3u' ? 'Add this channel list' : 'Play this link'), line(linked));
-  const low = q.toLowerCase(), found = [...new Map([...mine, ...ROWS.flatMap(r => r.items)].filter(i => (i.t + ' ' + (i.s || '')).toLowerCase().includes(low)).map(i => [i.id, i])).values()];
+  const low = q.toLowerCase(), found = [...new Map([...mine, ...sites, ...ROWS.flatMap(r => r.items)].filter(i => (i.t + ' ' + (i.s || '')).toLowerCase().includes(low)).map(i => [i.id, i])).values()];
   const section = (t, job) => { const s = h('div', {}, h('h3', {}, t), h('p', {}, 'Searching')); job.then(l => me === run && (l.length ? s.replaceChildren(h('h3', {}, t), ...l.map(line)) : s.remove())).catch(err => s.replaceChildren(h('h3', {}, t), h('p', {}, err.message === 'Failed to fetch' || err.name === 'TypeError' ? 'Not answering right now.' : err.message))); return s; };
   const yt = state?.key ? section('YouTube', youtube(q, state.key)) : noKey(q);
   const sp = spotify.connected() && section('Spotify', spotify.find(q));
@@ -275,7 +296,7 @@ async function search(q) {
 let moreKey = '';
 const set = (k, v) => { buzz(); send({ t: 'set', k, v }); };
 function drawMore() {
-  const s = state || {}, sig = JSON.stringify([spotify.connected(), s.sound, s.screens, trim, ears, s.helper, s.mark, s.addon, s.tvName, s.layer, s.saver, s.city, !!s.key, s.sleep, s.people]);
+  const s = state || {}, ms = Math.round(link?.rtt || 0), sig = JSON.stringify([link?.direct, spotify.connected(), s.sound, s.screens, trim, ears, s.helper, s.mark, s.addon, s.tvName, s.layer, s.saver, s.city, !!s.key, s.sleep, s.people]);
   if (sig === moreKey || $('#tab-more').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; moreKey = sig;
   const seg = (opts, val, fn) => h('div.seg', {}, opts.map(([t, v]) => h('button' + (v === val ? '.on' : ''), { onclick: () => fn(v) }, t)));
   const field = (ph, val, k, done) => { const i = h('input', { placeholder: ph, value: val || '', autocomplete: 'off', 'aria-label': ph }); return h('form.with', { onsubmit: e => { e.preventDefault(); i.blur(); done ? done(i) : (set(k, i.value.trim()), note('Saved')); } }, i, h('button.soft', {}, 'Save')); };
@@ -297,13 +318,13 @@ function drawMore() {
     h('h3', {}, 'Weather on the TV'), h('p', {}, s.city ? `Showing ${s.city}. Clear it to follow the ${tvIs()} again.` : 'Follows you as you travel. Type a city only if you want a different one.'), field('City', s.city, 'city'),
     h('h3', {}, 'Add a channel list'), field('Link to an .m3u playlist', '', '', i => { const x = webURL(i.value.trim()); if (!x) return note('That is not a link'); send({ t: 'm3u', url: x }); i.value = ''; note('Adding those channels'); }),
     h('h3', {}, 'YouTube search'), h('p', {}, s.key ? 'On. Search any video from the Search tab.' : 'Off. Turn it on once to find and play YouTube videos inside Couch.'), h('a.soft', { href: '../youtube.html' }, s.key ? 'Change the key' : 'Turn on YouTube search'),
-    h('h3', {}, 'Phones connected'), h('p', {}, (s.people || []).map(p => p.name).join(', ') || 'None yet'),
+    h('h3', {}, 'Phones connected'), h('p', {}, (s.people || []).map(p => p.name).join(', ') || 'None yet'), h('p', {}, (link?.direct ? 'This phone has a direct link' : 'This phone goes through the internet, so games react a little later') + (ms ? `: ${ms} ms.` : '.')),
     h('button.soft', { onclick: () => { link?.close(); link = null; $('#app').hidden = true; $('#join').hidden = false; $('#join h1').textContent = 'Connect to your TV'; } }, 'Change name or TV'), h('p', {}, `Couch version ${VERSION}`)].flat(2).filter(Boolean));
 }
 // This phone can show the code itself, so nobody has to look for it on the TV.
 function addPhone() {
   buzz(); const u = new URL('remote.html', location.href); u.search = '?tv=' + code; u.hash = '';
-  const box = $('#addone'); box.hidden = false;
+  const box = $('#addone'); box.hidden = false; box.className = '';
   box.replaceChildren(h('button.x', { 'aria-label': 'Close', onclick: () => (box.hidden = true) }, icon('x', 24)), h('h1', {}, 'Add a phone'), h('p', {}, "Point the other phone's camera at this."), drawQR(QR, u.href), h('p', {}, 'Or open Couch there and type'), h('b.code', {}, code),
     h('button.big', { onclick: async () => { try { if (navigator.share) return await navigator.share({ title: 'Couch remote', url: u.href }); } catch (e) { if (e.name === 'AbortError') return; } try { await navigator.clipboard.writeText(u.href); note('Link copied'); } catch { note('Type ' + code + ' on the other phone'); } } }, 'Send the link'));
 }
@@ -334,7 +355,7 @@ async function sendPhoto(file) {
 // ---------- game pads ----------
 let padStop = null, padSig = '';
 const game = m => send({ t: 'g', ...m });
-function throttle(fn) { let last = 0, wait, args; return (...a) => { args = a; const gap = link?.direct ? 24 : 66, now = performance.now(); if (now - last >= gap) { last = now; fn(...args); } else if (!wait) wait = setTimeout(() => { wait = null; last = performance.now(); fn(...args); }, gap - (now - last)); }; }
+function throttle(fn) { let last = 0, wait, args; return (...a) => { args = a; const gap = link?.direct ? 16 : 45, now = performance.now(); if (now - last >= gap) { last = now; fn(...args); } else if (!wait) wait = setTimeout(() => { wait = null; last = performance.now(); fn(...args); }, gap - (now - last)); }; }
 function showPad(p) {
   const box = $('#gamepad');
   if (!p) { padStop?.(); padStop = null; box.hidden = true; padSig = ''; box.replaceChildren(); return; }
@@ -353,7 +374,7 @@ const PADS = {
   },
   area(p, body) {
     const dot = h('div.dot'), s = h('div.surf', {}, dot); body.append(s);
-    const out = throttle((x, y) => link.quick({ t: 'g', x, y })); let r;
+    const put = (x, y) => link.quick({ t: 'g', x, y, c: Math.round(performance.now()) }); let r, rest; const out = throttle((x, y) => { put(x, y); clearTimeout(rest); rest = setTimeout(() => put(x, y), 110); }); // the last move counts, so it is sent twice
     const at = e => { r ||= s.getBoundingClientRect(); const x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)); dot.style.transform = `translate(${x * r.width}px,${y * r.height}px)`; out(+x.toFixed(3), +y.toFixed(3)); };
     s.onpointerdown = e => { r = null; s.setPointerCapture(e.pointerId); at(e); }; s.onpointermove = e => { if (e.pressure || e.buttons) at(e); };
     requestAnimationFrame(() => { const b = s.getBoundingClientRect(); dot.style.transform = `translate(${b.width / 2}px,${b.height / 2}px)`; });

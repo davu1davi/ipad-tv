@@ -1,4 +1,4 @@
-import { again, BOT } from './kit.js';
+import { again, BOT, Glide } from './kit.js';
 const R = 46, P = 30, GOAL = 5;
 export default function hockey(host) {
   let sides, score, puck, phase, wait, trail = [], burst = [];
@@ -6,7 +6,7 @@ export default function hockey(host) {
   const mid = () => (top + host.H - M) / 2;
   function reset() {
     const p = host.players.slice(0, 2);
-    sides = [0, 1].map(i => ({ who: p[i] || BOT, x: seat(i), y: mid(), tx: seat(i), ty: mid(), vx: 0, vy: 0 }));
+    sides = [0, 1].map(i => ({ who: p[i] || BOT, x: seat(i), y: mid(), tx: seat(i), ty: mid(), vx: 0, vy: 0, aim: new Glide(seat(i), mid()) }));
     score = [0, 0]; serve(Math.random() < .5 ? 0 : 1); phase = 'play'; pads();
   }
   function pads() {
@@ -20,10 +20,10 @@ export default function hockey(host) {
         if (s.who.bot) { // the TV plays a fair, slightly slow game
           const mine = i ? puck.x > W / 2 : puck.x < W / 2, home = seat(i) + (i ? 90 : -90);
           const speed = 560 * dt, gx = mine && Math.abs(puck.vx) < 700 ? puck.x + (i ? 24 : -24) : home, gy = mine ? puck.y : mid() + (puck.y - mid()) * .55;
-          s.tx += Math.max(-speed, Math.min(speed, gx - s.tx)); s.ty += Math.max(-speed, Math.min(speed, gy - s.ty));
-        }
+          s.tx += Math.max(-speed, Math.min(speed, gx - s.tx)); s.ty += Math.max(-speed, Math.min(speed, gy - s.ty)); s.aim.put(s.tx, s.ty);
+        } else { const a = s.aim.at(); s.tx = a.x; s.ty = a.y; }
         const lo = i ? W / 2 + R : M + R, hi = i ? W - M - R : W / 2 - R;
-        const nx = Math.max(lo, Math.min(hi, s.tx)), ny = Math.max(top + R, Math.min(bottom - R, s.ty)), k = 1 - Math.pow(.0000001, dt * 2.2);
+        const nx = Math.max(lo, Math.min(hi, s.tx)), ny = Math.max(top + R, Math.min(bottom - R, s.ty)), k = 1 - Math.pow(.0000001, dt * 3);
         const ox = s.x, oy = s.y; s.x += (nx - s.x) * k; s.y += (ny - s.y) * k; s.vx = (s.x - ox) / dt; s.vy = (s.y - oy) / dt;
       });
       if (wait > 0) wait -= dt;
@@ -73,7 +73,7 @@ export default function hockey(host) {
     input(p, m) {
       if (m.b === 'exit') return host.api.exit(); if (m.b === 'again') return reset();
       const i = sides.findIndex(s => s.who.id === p.id); if (i < 0 || !(m.x >= 0 && m.x <= 1 && m.y >= 0 && m.y <= 1)) return;
-      sides[i].tx = (i ? host.W / 2 : 0) + m.x * host.W / 2; sides[i].ty = top + m.y * (host.H - M - top);
+      sides[i].aim.to((i ? host.W / 2 : 0) + m.x * host.W / 2, top + m.y * (host.H - M - top), m.c);
     },
     key(k) { if (phase === 'over' && k === 'ok') reset(); },
   };

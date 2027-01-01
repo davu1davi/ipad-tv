@@ -1,5 +1,5 @@
 import { $, h, icon, store, clock, dark, webURL, PLAYER_COLORS, drawQR, keepUp, VERSION, addonNews } from './ui.js';
-import { SHELVES, find, parseM3U } from './catalog.js';
+import { SHELVES, find, parseM3U, website, driven } from './catalog.js';
 import { LOGOS } from './logos.js';
 import { TvLink, RemoteLink, rid, cleanCode } from './link.js';
 import { Follower, device } from './sync.js';
@@ -19,7 +19,7 @@ const MIRROR = cleanCode(store.get('mirror', '')).length === 6; if (MIRROR) code
 { const u = new URL(location.href); u.searchParams.delete('screen'); u.searchParams.delete('tv'); u.searchParams.set('c', code); history.replaceState(null, '', u.href.replace('tv=&', '')); }
 const settings = { saver: true, city: '', ytKey: '', ...store.get('settings', {}) };
 const gone = i => i.id !== 'scene:newyear'; // taken out; may still be in an old list
-const mine = store.get('mine', []).filter(gone);
+const mine = store.get('mine', []).filter(gone), sites = store.get('sites', []); // sites: websites people added to Apps
 let recent = store.get('recent', []).filter(gone);
 let queue = [];
 let spot = null, spotItems = []; // the phone whose Spotify is in charge, and everybody's playlists
@@ -60,6 +60,7 @@ const host = new GameHost($('#cv'), {
   pad: (id, pad) => link.send(id, { t: 'pad', pad: now?.k === 'scene' && pad?.type === 'wait' ? null : pad }), // a fireplace needs no gamepad: keep the remote
   photos: () => photos,
   exit: () => goHome(),
+  filmed: () => screens.size > 0,
 });
 
 // ---------- home screen ----------
@@ -67,7 +68,7 @@ let rows = [], at = { r: 0, c: 0 }; const memory = {};
 function shelf() {
   const seen = recent.map(r => find(r.id) || r).filter(r => r.k !== 'app' && (r.k !== 'sp' || spotItems.length));
   const shelves = SHELVES.slice(1).map(r => (r.id === 'music' && spotItems.length ? { ...r, items: spotItems } : r));
-  return [SHELVES[0], ...(mine.length ? [{ id: 'mine', t: 'My list', items: mine.map(m => find(m.id) || m) }] : []), ...(seen.length ? [{ id: 'recent', t: 'Recent', items: seen }] : []), ...shelves];
+  return [{ ...SHELVES[0], items: [...SHELVES[0].items, ...sites] }, ...(mine.length ? [{ id: 'mine', t: 'My list', items: mine.map(m => find(m.id) || m) }] : []), ...(seen.length ? [{ id: 'recent', t: 'Recent', items: seen }] : []), ...shelves];
 }
 const mark = name => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS(s.namespaceURI, 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'mark'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', LOGOS[name]); p.setAttribute('fill', 'currentColor'); s.append(p); return s; };
 const SCENE = { outside: 'linear-gradient(#16245c,#80406a 60%,#f0905a)', fire: 'radial-gradient(90% 90% at 50% 110%,#ff8a1f,#8a2a08 45%,#160803)', rain: 'linear-gradient(#0c1c2b,#2e5a75)', clock: 'linear-gradient(120deg,#1b1b22,#3b3b48)', photos: 'linear-gradient(120deg,#3c2540,#7a4a63)' };
@@ -129,7 +130,7 @@ function drawWho() { $('#who').replaceChildren(...[...people.values()].filter(p 
 // ---------- opening things ----------
 function valid(it) { // items can come from a phone: only accept what we understand
   if (!it || typeof it !== 'object') return null;
-  const known = typeof it.id === 'string' && (find(it.id) || mine.find(m => m.id === it.id));
+  const known = typeof it.id === 'string' && (find(it.id) || sites.find(m => m.id === it.id) || mine.find(m => m.id === it.id));
   if (known) return known;
   const s = (v, n = 200) => (typeof v === 'string' ? v.slice(0, n) : undefined);
   const out = { id: s(it.id, 1200), k: s(it.k, 10), t: s(it.t, 120) || 'Untitled', s: s(it.s, 120), c: /^#[0-9a-f]{6}$/i.test(it.c) ? it.c : '#28415e', art: webURL(it.art) || undefined };
@@ -200,7 +201,9 @@ async function launch(item) {
   over = 'launch'; el.dataset.t = item.t; el.hidden = false; el.style.setProperty('--c', item.c);
   const turn = launch.turn = {};
   const ready = async () => { push(); const ok = await reach(url); if (launch.turn !== turn || over !== 'launch') return false; if (!ok) { closeOver(); toast(`No internet right now, so ${item.t} can't open`, '#ff5d5d'); push(); } return ok; };
-  if (helper()) {
+  const mark = !helper() && store.get('mark', '') === code && !item.nomark, hand = !driven(url) && !mark, pc = device() === 'Computer'; // hand: a phone can't take over there
+  el.dataset.hand = hand ? 1 : '';
+  if (helper() && !hand) {
     el.replaceChildren(h('h1', {}, item.t), h('p', {}, 'Opening. Your phone stays in control.'));
     if (!await ready()) return;
     link.all({ t: '$move' });
@@ -209,8 +212,7 @@ async function launch(item) {
     return;
   }
   // Same window, no setup. With the Couch bookmark the phone can take over there; without it, touch works and Safari's back arrow returns.
-  const mark = store.get('mark', '') === code && !item.nomark;
-  el.replaceChildren(h('h1', {}, item.t), h('p', {}, ...(device() === 'Computer' ? [mark ? 'When it opens, click Couch in your bookmarks bar. ' : 'Opening here. ', 'To make this automatic, tap More on your phone, then Make it automatic.'] : mark ? ['When it opens, tap ', h('b', {}, 'Couch'), " in Safari's Favorites. Then your phone is in control."] : ["Opening here. To come back to Couch, tap Safari's back arrow."])));
+  el.replaceChildren(h('h1', {}, item.t), h('p', {}, ...(hand && pc ? ['Opening here. Use the computer for this one. To come back to Couch, swipe right with two fingers, or hold ⌘ and press [.'] : pc ? [mark ? 'When it opens, click Couch in your bookmarks bar. ' : 'Opening here. ', 'To make this automatic, tap More on your phone, then Make it automatic.'] : mark ? ['When it opens, tap ', h('b', {}, 'Couch'), " in Safari's Favorites. Then your phone is in control."] : ["Opening here. To come back to Couch, tap Safari's back arrow."])));
   try { sessionStorage.setItem('couch.on', 1); } catch {}
   const shown = Date.now(); if (!await ready()) return; await new Promise(r => setTimeout(r, Math.max(0, 2000 - (Date.now() - shown)))); if (launch.turn !== turn || over !== 'launch') return;
   link.all({ t: '$move' }); setTimeout(() => { location.href = url; }, 200);
@@ -257,7 +259,7 @@ function state() {
   return {
     t: 'state', layer: over || layer, sleep: sleepAt, saver: settings.saver, city: settings.city, key: settings.ytKey,
     now: now && { id: now.id, k: now.k, t: d ? deck.title : now.t, s: now.s, c: now.c, playing: d ? deck.playing : true, pos: d ? deck.pos : 0, dur: d ? deck.dur : 0 },
-    sound, spot, own: deck.own && !!deck.item && !deck.local || undefined, tvName: device(), screens: [...screens.values()].map(({ id, name }) => ({ id, name })), addon: addonNews() || undefined, helper: !!helper() || store.get('mark', '') === code, mark: !helper() && store.get('mark', '') === code || undefined, item: over === 'launch' ? $('#launch h1')?.textContent : undefined,
+    sound, spot, own: deck.own && !!deck.item && !deck.local || undefined, tvName: device(), screens: [...screens.values()].map(({ id, name }) => ({ id, name })), addon: addonNews() || undefined, helper: !!helper() || store.get('mark', '') === code, mark: !helper() && store.get('mark', '') === code || undefined, item: over === 'launch' ? $('#launch h1')?.textContent : undefined, hand: over === 'launch' && !!$('#launch').dataset.hand || undefined,
     canFull: canPress() || undefined, muted: deck.muted, vol: deck.vol, volNote: deck.volNote || undefined, tap: deck.tapping || undefined,
     queue: queue.map(q => ({ id: q.id, t: q.t, c: q.c })), people: [...people.values()].filter(p => p.here).map(({ id, name, color }) => ({ id, name, color })),
   };
@@ -275,7 +277,7 @@ const players = () => [...new Set([...screens.keys(), ...(sound === 'tv' ? [] : 
 const spotOn = () => !!(spot && people.get(spot)?.here);
 function tellScreens() {
   if (MIRROR || !screens.size) return;
-  const lists = JSON.stringify([mine, recent, spotItems]); if (lists !== sentLists) { sentLists = lists; toScreens({ t: 'lists', mine, recent, spot: spotItems }); }
+  const lists = JSON.stringify([mine, recent, spotItems, sites]); if (lists !== sentLists) { sentLists = lists; toScreens({ t: 'lists', mine, recent, spot: spotItems, sites }); }
   toScreens({ t: 'scr', layer, over, row: rows[at.r]?.id, c: at.c, now, item: over === 'launch' ? $('#launch').dataset.t : undefined, sky, saver: settings.saver, sound: soundName(), people: [...people.values()].filter(p => p.here).map(({ id, name, color }) => ({ id, name, color })) });
 }
 const syncMsg = () => (!deck.item ? { t: 'sync', sound } : { t: 'sync', sound, item: now, v: now?.k === 'yt' ? deck.videoId : undefined, playing: deck.away ? deck.playing : flowing && deck.playing, pos: deck.pos, dur: deck.dur, date: deck.date, at: Date.now(), jumps: deck.jumps, jumpTo: deck.jumpTo, app: deck.own ? spot : undefined, local: deck.local || undefined, track: deck.track || undefined, muted: deck.muted });
@@ -292,7 +294,7 @@ function setSound(to) {
   $('#ears').textContent = soundName(); push();
 }
 const soundName = () => (sound === 'tv' ? '' : screens.has(sound) ? `Sound on ${screens.get(sound).name}` : people.has(sound) ? `Sound on ${people.get(sound).name}'s phone` : '');
-const sendMine = id => { const m = { t: 'mine', items: mine }; id ? link.send(id, m) : link.all(m); };
+const sendMine = id => { const m = { t: 'mine', items: mine, sites }; id ? link.send(id, m) : link.all(m); };
 
 // ---------- listening to the remotes ----------
 // This page is the second screen: it takes orders from the main one and plays the same thing, in step.
@@ -305,7 +307,7 @@ function mirrorLink() {
       if (m.t === 'sync') { deck.hush(m.sound !== id); follower.set(m); follower.mirror(m); }
       else if (m.t === 'scr') { beside = ''; mirrorScreen(m); }
       else if (m.t === 'state' && m.layer === 'ext') alongside(m);
-      else if (m.t === 'lists') { mine.splice(0, mine.length, ...m.mine); recent = m.recent; spotItems = m.spot || []; drawRows(); }
+      else if (m.t === 'lists') { mine.splice(0, mine.length, ...m.mine); sites.splice(0, sites.length, ...(m.sites || [])); recent = m.recent; spotItems = m.spot || []; drawRows(); }
       else if (m.t === 'toast') toast(m.text, m.color, m.key);
       else if (m.t === 'react') float(m.e);
       else if (m.t === 'beep') host.beep(...m.a);
@@ -342,7 +344,7 @@ function mirrorScreen(m) {
   if (m.over === 'pair') { if (over !== 'pair') showPair(); }
   else if (m.over === 'launch') {
     over = 'launch'; const el = $('#launch'), it = find('app:' + m.item) || {}; el.hidden = false; el.style.setProperty('--c', it.c || '#33333a');
-    el.replaceChildren(h('h1', {}, m.item || 'Another app'), h('p', {}, 'This one can only show on the main screen. Copy protection stops it from being mirrored.'));
+    el.replaceChildren(h('h1', {}, m.item || 'Another app'), h('p', {}, it.id ? 'This one can only show on the main screen. Copy protection stops it from being mirrored.' : 'Websites only show on the main screen.'));
   } else if (over) closeOver();
   const id = m.layer === 'stage' ? m.now?.id : '';
   if (id) { if (id !== mirrorNow) { mirrorNow = id; stageFor(m.now); } }
@@ -411,6 +413,17 @@ function hear(who, m) {
     case 'queue': { const it = valid(m.item); if (!it || ['app', 'game', 'scene'].includes(it.k)) return; if (!now) return open(it); if (queue.length < 50) queue.push(it); say(`added ${it.t}`); return push(); }
     case 'unqueue': queue = queue.filter((q, i) => !(i === m.i && q.id === m.id)); return push();
     case 'save': { const it = valid(m.item); if (!it) return; const i = mine.findIndex(x => x.id === it.id); i < 0 ? mine.unshift(it) : mine.splice(i, 1); mine.length = Math.min(mine.length, 200); store.set('mine', mine); say(i < 0 ? `saved ${it.t}` : `removed ${it.t}`); if (layer === 'home') drawRows(); return sendMine(); }
+    case 'site': {
+      const i = sites.findIndex(x => x.id === m.was);
+      if (m.gone) { if (i >= 0) say(`removed ${sites.splice(i, 1)[0].t}`); }
+      else {
+        const it = website(m.url, m.name); if (!it) return;
+        if (i >= 0) sites[i] = it; else if (sites.length < 40 || sites.some(x => x.id === it.id)) sites.push(it); else return toast('That is the most websites Apps can hold', '#ff5d5d');
+        const at = sites.indexOf(it); for (let j = sites.length; j--;) if (j !== at && sites[j].id === it.id) sites.splice(j, 1); // the same address twice: keep the newest
+        say(i >= 0 ? `changed ${it.t}` : `added ${it.t} to Apps`);
+      }
+      store.set('sites', sites); if (layer === 'home') drawRows(); tellScreens(); return sendMine();
+    }
     case 'm3u': return addList(webURL(m.url), say);
     case 'cmd': return command(m, say);
     case 'set': return set(m.k, m.v, say);
